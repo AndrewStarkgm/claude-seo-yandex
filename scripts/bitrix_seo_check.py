@@ -193,6 +193,9 @@ def check_site(site: str, catalog: Optional[str], product: Optional[str]) -> dic
     if catalog:
         bare = catalog.rstrip("/")
         r = _fetch(bare, follow=False)
+        if r.get("status_code") not in (301, 308):  # перепроверка: защита от ботов/лимиты дают случайные ответы
+            time.sleep(1.5)
+            r = _fetch(bare, follow=False)
         loc = _header(r, "Location")
         out["checks"]["no_slash"] = f"{r.get('status_code')} {loc}".strip()
         if r.get("status_code") not in (301, 308) or not loc.rstrip().endswith("/"):
@@ -208,6 +211,9 @@ def check_site(site: str, catalog: Optional[str], product: Optional[str]) -> dic
              "Несуществующий раздел должен отдавать 404"),
         ):
             r = _fetch(url, follow=False)
+            if r.get("status_code") == 200:
+                time.sleep(1.5)
+                r = _fetch(url, follow=False)
             out["checks"][key] = r.get("status_code")
             if r.get("status_code") == 200:
                 out["findings"].append(_f("High" if key != "pagen_junk" else "Medium", title, url, fix))
