@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host_unverified, warns before the optional `token_expires` date, exits 2 when Webmaster is unusable.
   `webmaster audit` now fails (exit 2) when every section errors and marks partial results with
   `complete: false` and `failed_sections`, so an expired token no longer yields a silent audit without data.
+  The preflight also reads the host summary: a token without `webmaster:verify` lists hosts but gets
+  403 "Required scope: COMMON" on every data endpoint; that is now `scope_missing` and blocks the audit.
 - `yandex_wordstat.py` moves to the Yandex Cloud Search API Wordstat endpoints
   (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
   `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat

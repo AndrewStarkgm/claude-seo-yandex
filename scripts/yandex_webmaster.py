@@ -74,7 +74,7 @@ def user_id(token: str) -> int:
             state = classify(r)
             print(f"Error: Webmaster /user failed ({state}, {r['status']}): {r['error']}. "
                   f"{STATE_HINTS.get(state, '')}", file=sys.stderr)
-            sys.exit(2 if state in ("token_invalid", "no_access") else 1)
+            sys.exit(2 if state in ("token_invalid", "no_access", "scope_missing") else 1)
         _user_id_cache = r["data"]["user_id"]
     return _user_id_cache
 
@@ -270,7 +270,7 @@ def main() -> int:
     result = COMMANDS[args.command](_token(), args)
     if not result["ok"]:
         print(f"Error ({result.get('status')}): {result['error']}", file=sys.stderr)
-        return 2 if classify(result) in ("token_invalid", "no_access") else 1
+        return 2 if classify(result) in ("token_invalid", "no_access", "scope_missing") else 1
     print(json.dumps(result["data"], ensure_ascii=False, indent=2 if args.json else 1))
     return 0
 

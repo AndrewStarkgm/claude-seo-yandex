@@ -7,7 +7,7 @@
 
 1. Создайте приложение: https://oauth.yandex.ru/client/new
    - Платформа: «Веб-сервисы», Redirect URI: `https://oauth.yandex.ru/verification_code`
-   - Права: **Яндекс.Вебмастер** (`webmaster:hostinfo`, `webmaster:verify`), **Яндекс.Метрика**
+   - Права: **Яндекс.Вебмастер** (`webmaster:verify` - обязательно: без него Вебмастер отдаёт список сайтов, но не данные, scope COMMON; `webmaster:hostinfo` - внешние ссылки), **Яндекс.Метрика**
      (`metrika:read`). Для Вордстата - доступ запрашивается отдельно (см. п. 3).
 2. Получите токен (откройте в браузере, войдя в аккаунт, где подтверждены сайты):
    `https://oauth.yandex.ru/authorize?response_type=token&client_id=<ClientID>`
@@ -57,7 +57,7 @@
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run yandex_auth.py --preflight --host https://example.ru
 ```
-Код 0 - Вебмастер доступен; 2 - токен истёк или отозван (`token_invalid`), нет прав (`no_access`),
+Код 0 - Вебмастер доступен; 2 - токен истёк или отозван (`token_invalid`), нет прав (`no_access`), у токена нет права `webmaster:verify` (`scope_missing`),
 сайта нет в этом аккаунте (`host_not_found`) или права не подтверждены (`host_unverified`); 1 - токена нет.
 
 Никогда не вставляйте токен в чат, отчёты, URL или коммиты.

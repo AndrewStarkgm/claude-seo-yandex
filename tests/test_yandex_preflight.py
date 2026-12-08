@@ -53,6 +53,7 @@ ALIVE = {"/hosts": ok(HOSTS), "/v4/user": ok({"user_id": 7}), "counters": ok({"c
     (err(403, "ACCESS_FORBIDDEN"), "no_access"),
     (err(403, "Used OAuth <redacted> is invalid or expired"), "token_invalid"),  # live Webmaster text
     (err(403, "Invalid oauth_token"), "token_invalid"),  # live Metrika text
+    (err(403, "Access to this resource is not allowed ... Required scope: COMMON"), "scope_missing"),
     (err(429, "too many"), "rate_limited"),
     (err(None, "timeout"), "network"),
     (err(500, "boom"), "api_error"),
@@ -95,6 +96,22 @@ def test_preflight_unverified_and_mirror(monkeypatch):
     r = ya.preflight(CFG, "https://old.example.ru")  # https asked, only http registered: matched by name
     assert r["verdict"] == "ok"
     assert any("неглавное зеркало" in w for w in r["warnings"])
+
+
+SCOPE_ERR = ("Access to this resource is not allowed with scopes available for this application. "
+             "Required scope: COMMON, application scopes: [ALL_SCOPES, HOST_LIST, EXTERNAL_LINKS]")  # live text
+
+
+def test_preflight_token_without_data_scope_blocks(monkeypatch):
+    # live case: webmaster:hostinfo only - host list works, every data endpoint is 403
+    routes = {"/summary": err(403, SCOPE_ERR), **ALIVE}
+    monkeypatch.setattr(ya, "api_request", fake(routes))
+    r = ya.preflight(CFG, "https://shop.example.ru")
+    wm = r["sources"]["webmaster"]
+    assert r["verdict"] == "blocked"
+    assert wm["state"] == "scope_missing"
+    assert "webmaster:verify" in wm["hint"]
+    assert wm["host_id"] == "https:shop.example.ru:443"
 
 
 def test_preflight_metrika_down_is_degraded(monkeypatch):

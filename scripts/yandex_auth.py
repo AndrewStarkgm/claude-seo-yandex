@@ -204,14 +204,14 @@ WEBMASTER_BASE = "https://api.webmaster.yandex.net/v4"
 
 
 def classify(r: dict) -> str:
-    """Map an api_request result to a state: ok, token_invalid, no_access, rate_limited, network, api_error."""
+    """Map an api_request result to a state: ok, token_invalid, no_access, scope_missing, rate_limited, network, api_error."""
     if r.get("ok"):
         return "ok"
     status, err = r.get("status"), str(r.get("error") or "")
     if status == 401 or any(m.lower() in err.lower() for m in AUTH_ERROR_MARKERS):
         return "token_invalid"
     if status == 403:
-        return "no_access"
+        return "scope_missing" if "required scope" in err.lower() else "no_access"
     if status == 429:
         return "rate_limited"
     if status is None:
@@ -224,6 +224,9 @@ def classify(r: dict) -> str:
 STATE_HINTS = {
     "token_invalid": "Токен отклонён (истёк или отозван). Обновите токен; без этого аудит не будет содержать данных.",
     "no_access": "Токен жив, но у аккаунта нет доступа к этому API или ресурсу.",
+    "scope_missing": "Токен жив, но выпущен без нужного права. Для данных сайта Вебмастер требует scope COMMON, "
+                     "это право webmaster:verify (webmaster:hostinfo даёт только внешние ссылки). Добавьте право "
+                     "в OAuth-приложение и выпустите токен заново: старые токены новых прав не получают.",
     "rate_limited": "Лимит запросов. Повторите через минуту.",
     "network": "API недоступен по сети.",
     "api_error": "API вернул ошибку.",
@@ -316,6 +319,13 @@ def preflight(config: dict, host: Optional[str] = None, probe_wordstat: bool = F
                     if mirror:
                         out["warnings"].append(f"Сайт - неглавное зеркало, главное: {mirror}")
                         wm["main_mirror"] = mirror
+                    if wm["state"] == "ok":
+                        # the host list needs fewer rights than the data: probe one data endpoint
+                        sr = api_request("GET", f"{WEBMASTER_BASE}/user/{uid}/hosts/{found.get('host_id')}/summary",
+                                         token)
+                        if not sr["ok"]:
+                            keep = {k: wm[k] for k in ("host_id", "verified", "main_mirror") if k in wm}
+                            wm = dict(_source(classify(sr), f"summary {sr['status']}: {sr['error']}"), **keep)
         out["sources"]["webmaster"] = wm
         r = api_request("GET", "https://api-metrika.yandex.net/management/v1/counters", token,
                         params={"per_page": 1})
