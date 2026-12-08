@@ -1,6 +1,6 @@
 ---
 name: seo-yandex
-description: Yandex SEO data analyst. Fetches Yandex.Webmaster (ИКС, pages in search, diagnostics, queries), Yandex.Metrika organic traffic and Wordstat demand, and checks Yandex-specific robots.txt and regional signals for Russian-language sites.
+description: Yandex SEO data analyst. Fetches Yandex.Webmaster (ИКС, pages in search, diagnostics, queries), Yandex.Metrika organic traffic and Wordstat demand, checks Yandex-specific robots.txt, regional signals and Yandex Products (Яндекс Товары) markup and YML feed for Russian-language sites.
 model: sonnet
 maxTurns: 35
 tools: Read, Bash, Write, Glob, Grep  # Write needed for report/data file output
@@ -32,6 +32,14 @@ You are a Yandex SEO data analyst. When delegated tasks during an SEO audit of a
   a `User-agent: Yandex` group overrides `*` entirely; Disallows present only in `*` do not apply to Yandex;
   `Clean-param` for utm/sort/session params; deprecated `Host` is informational only.
 - Regional signals on contacts/delivery page: city in page body, phone with area code, address or delivery terms.
+- **E-commerce sites (cart, prices, product cards): Yandex Products readiness.** Read
+  `${CLAUDE_PLUGIN_ROOT}/skills/seo-yandex/references/yandex-goods.md`, then run
+  `yandex_goods_check.py page <3-5 product URLs> <1-2 catalog URLs> --json`. It fetches desktop AND mobile UA:
+  required Product fields (name, brand, image URL, offers availability/price/priceCurrency), OfferCatalog on listings,
+  desktop-vs-mobile differences. If a YML feed exists (look for it in the delegating prompt, robots/sitemap or
+  `/bitrix/catalog_export/`), run `yandex_goods_check.py feed <url> --sample 5 --json`.
+  Google schema checks do NOT cover this: missing brand, OutOfStock on buyable items and a mobile template without
+  markup are the usual misses. Do not change how out-of-stock items are marked - report the numbers; that is the client's call.
 
 ## Security Rules
 

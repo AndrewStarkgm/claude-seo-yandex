@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scripts `yandex_auth.py`, `yandex_webmaster.py`, `yandex_metrika.py`, `yandex_wordstat.py` with tests.
 - References: Yandex rules (robots groups, Clean-param, mirrors, regional ranking), regional city
   subdomains playbook, token setup.
+- `yandex_goods_check.py` + `references/yandex-goods.md`: Yandex Products (Яндекс Товары) readiness -
+  Product/Offer and OfferCatalog required fields (brand, availability, image as URL) checked with desktop
+  AND mobile user agents, desktop-vs-mobile diff, YML feed completeness and feed-vs-page price/availability.
+  `/seo yandex goods` and `/seo yandex feed`; the Yandex audit runs it for e-commerce sites.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 

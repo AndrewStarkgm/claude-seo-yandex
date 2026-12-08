@@ -7,7 +7,8 @@ description: >
   regional ranking (site region, Яндекс.Бизнес, regional subdomains), Yandex-specific
   robots.txt (Clean-param, Yandex group) and IndexNow. Use when user says "Яндекс",
   "Вебмастер", "Метрика", "Вордстат", "ИКС", "регион сайта", "региональность",
-  "поддомены городов", "Clean-param", "переобход", "Yandex", "Webmaster", "Wordstat",
+  "поддомены городов", "Clean-param", "переобход", "Яндекс Товары", "товарный фид", "YML",
+  "микроразметка товаров", "Yandex", "Webmaster", "Wordstat",
   or audits a site whose main search engine is Yandex (.ru/.рф, Russian content).
 user-invocable: true
 argument-hint: "[command] [url]"
@@ -65,6 +66,8 @@ metadata:
 | `/seo yandex wordstat <фраза> [регион]` | Спрос, связанные запросы, динамика, регионы | wordstat `top/dynamics/regions` |
 | `/seo yandex regional <url>` | Проверка региональной привязки и поддоменов | см. ниже |
 | `/seo yandex robots <url>` | Яндекс-специфичная проверка robots.txt | см. ниже |
+| `/seo yandex goods <url...>` | Разметка для Яндекс Товаров: карточки и каталоги, ПК и мобильная версия | `yandex_goods_check.py page` |
+| `/seo yandex feed <url фида>` | YML-фид: полнота офферов, цена и наличие против страниц | `yandex_goods_check.py feed` |
 
 Запуск скриптов: `"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run yandex_webmaster.py <command> <url> --json`.
 
@@ -76,7 +79,10 @@ metadata:
 3. `metrika organic` - визиты из Яндекса и Google, изменение к прошлому периоду. Пустой Яндекс при живом
    Google = проблема в Яндекс-специфике (регион, фильтр, склейка), а не в контенте.
 4. `robots` и `regional` проверки (ниже).
-5. Отчёт: находки с приоритетом, каждая с доказательством (цифра/ответ API/строка robots).
+5. **Если сайт - интернет-магазин** (есть корзина, цены, карточки товаров), проверь готовность к Яндекс Товарам:
+   `goods` на 3–5 карточках (в наличии, под заказ, бренд без логотипа) и 1–2 каталогах. Если есть
+   YML-фид - запусти `feed`. Этот шаг обязателен: Google-проверки разметки его не заменяют.
+6. Отчёт: находки с приоритетом, каждая с доказательством (цифра/ответ API/строка robots).
 
 ## Проверка robots.txt под Яндекс (`/seo yandex robots`)
 
@@ -103,6 +109,18 @@ metadata:
    (и Google) склеят их или выберут один. Проверь: что открыто для индекса, sitemap отдаёт URL своего
    хоста, canonical на себя, есть ли уникальный городской контент.
 5. Трафик по городам: `metrika cities --engine yandex` и `metrika hosts`.
+
+## Яндекс Товары: разметка и фид (`/seo yandex goods`, `/seo yandex feed`)
+
+Прочитай [references/yandex-goods.md](references/yandex-goods.md). Ключевое:
+- **Карточка:** Product + Offer или AggregateOffer. Обязательны name, **brand**, image (URL),
+  **availability**, price или lowPrice, priceCurrency. Нет бренда или наличия - товар не принимается.
+- **Каталог:** один OfferCatalog. У каждого Offer: url, name, description, image, availability, price, priceCurrency.
+- **Проверяй мобильную версию отдельно.** У Аспро и многих CMS она на своём шаблоне, где разметка бывает
+  неполной, хотя десктоп в порядке.
+- **OutOfStock на товаре, который можно купить, - находка High.** Частая причина: остаток ведётся по складам,
+  а шаблон смотрит на общий остаток. Как размечать товары под заказ, решает клиент - не меняй сам.
+- **Фид:** цена и наличие оффера должны совпадать с разметкой карточки. Фид должен обновляться по расписанию.
 
 ## Вордстат в ключевых словах
 
