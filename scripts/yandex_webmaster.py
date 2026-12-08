@@ -26,7 +26,7 @@ from urllib.parse import quote, urlparse
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _SCRIPTS_DIR)
-from yandex_auth import api_request, host_id_from_url, load_config  # noqa: E402
+from yandex_auth import STATE_HINTS, api_request, classify, host_id_from_url, load_config  # noqa: E402
 
 BASE = "https://api.webmaster.yandex.net/v4"
 
@@ -71,8 +71,10 @@ def user_id(token: str) -> int:
     if _user_id_cache is None:
         r = api_request("GET", f"{BASE}/user", token)
         if not r["ok"]:
-            print(f"Error: Webmaster /user failed: {r['error']}", file=sys.stderr)
-            sys.exit(1)
+            state = classify(r)
+            print(f"Error: Webmaster /user failed ({state}, {r['status']}): {r['error']}. "
+                  f"{STATE_HINTS.get(state, '')}", file=sys.stderr)
+            sys.exit(2 if state in ("token_invalid", "no_access") else 1)
         _user_id_cache = r["data"]["user_id"]
     return _user_id_cache
 
@@ -220,10 +222,22 @@ def cmd_recrawl(token, args):
 def cmd_audit(token, args):
     args.all = False
     args.days, args.limit, args.order_by = 28, 20, "TOTAL_SHOWS"
-    out = {}
+    out, failed = {}, []
     for name, fn in (("summary", cmd_summary), ("diagnostics", cmd_diagnostics), ("queries", cmd_queries)):
         r = fn(token, args)
-        out[name] = r["data"] if r["ok"] else {"error": r["error"]}
+        if r["ok"]:
+            out[name] = r["data"]
+        else:
+            state = classify(r)
+            out[name] = {"error": r["error"], "state": state}
+            failed.append({"section": name, "state": state, "status": r.get("status")})
+    out["complete"] = not failed
+    out["failed_sections"] = failed
+    if failed and len(failed) == 3:
+        # Nothing came back: an "audit" made of three errors must not look like a result.
+        state = failed[0]["state"]
+        return {"ok": False, "status": failed[0]["status"],
+                "error": f"Webmaster returned no data for {args.host} ({state}). {STATE_HINTS.get(state, '')}"}
     return {"ok": True, "data": out}
 
 
@@ -233,6 +247,9 @@ COMMANDS = {"hosts": cmd_hosts, "summary": cmd_summary, "diagnostics": cmd_diagn
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Yandex.Webmaster API v4 for Claude SEO")
     p.add_argument("command", choices=sorted(COMMANDS))
     p.add_argument("host", nargs="?", help="Site URL or host_id (not needed for 'hosts')")
@@ -253,7 +270,7 @@ def main() -> int:
     result = COMMANDS[args.command](_token(), args)
     if not result["ok"]:
         print(f"Error ({result.get('status')}): {result['error']}", file=sys.stderr)
-        return 1
+        return 2 if classify(result) in ("token_invalid", "no_access") else 1
     print(json.dumps(result["data"], ensure_ascii=False, indent=2 if args.json else 1))
     return 0
 

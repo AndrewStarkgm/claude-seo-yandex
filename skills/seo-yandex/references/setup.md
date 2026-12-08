@@ -23,9 +23,12 @@
   "oauth_token": "y0_...",
   "wordstat_token": "",
   "metrika_counter_id": 12345678,
-  "default_host": "https://example.ru"
+  "default_host": "https://example.ru",
+  "token_expires": "2027-11-30"
 }
 ```
+`token_expires` (необязательно) - дата, когда токен перестанет работать (дата выдачи + год).
+Проверка перед аудитом предупредит за 14 дней.
 Или переменные окружения: `YANDEX_OAUTH_TOKEN`, `YANDEX_WORDSTAT_TOKEN`, `YANDEX_METRIKA_COUNTER`,
 `YANDEX_DEFAULT_HOST`.
 
@@ -35,5 +38,12 @@
 "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run yandex_auth.py --check
 ```
 Ожидается `webmaster ok`, `metrika ok`; `wordstat` - `ok` только при одобренном доступе.
+
+Перед каждым аудитом (делается автоматически шагом 0 `/seo yandex audit`):
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo" run yandex_auth.py --preflight --host https://example.ru
+```
+Код 0 - Вебмастер доступен; 2 - токен истёк или отозван (`token_invalid`), нет прав (`no_access`),
+сайта нет в этом аккаунте (`host_not_found`) или права не подтверждены (`host_unverified`); 1 - токена нет.
 
 Никогда не вставляйте токен в чат, отчёты, URL или коммиты.

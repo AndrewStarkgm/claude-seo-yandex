@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reports queries with demand and zero products.
 - `bitrix_seo_check.py` (`/seo yandex bitrix`): 1C-Bitrix / Aspro checks - composite cache, trailing-slash 301,
   smart-filter / pagination / section soft-404, AggregateRating without reviews, separate mobile template.
+- `yandex_auth.py --preflight [--host]`: token liveness check run as step 0 of the Yandex audit. Classifies
+  each source (Webmaster, Metrika, Wordstat) as ok / token_invalid / no_access / host_not_found /
+  host_unverified, warns before the optional `token_expires` date, exits 2 when Webmaster is unusable.
+  `webmaster audit` now fails (exit 2) when every section errors and marks partial results with
+  `complete: false` and `failed_sections`, so an expired token no longer yields a silent audit without data.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 
