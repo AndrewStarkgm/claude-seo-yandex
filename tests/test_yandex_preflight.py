@@ -56,6 +56,8 @@ ALIVE = {"/hosts": ok(HOSTS), "/v4/user": ok({"user_id": 7}), "counters": ok({"c
     (err(429, "too many"), "rate_limited"),
     (err(None, "timeout"), "network"),
     (err(500, "boom"), "api_error"),
+    (err(None, "SSLError: Hostname mismatch, certificate is not valid for 'api.wordstat.yandex.net'"),
+     "endpoint_moved"),  # live legacy Wordstat host, Dec 2026
 ])
 def test_classify(r, state):
     assert ya.classify(r) == state
@@ -101,6 +103,33 @@ def test_preflight_metrika_down_is_degraded(monkeypatch):
     r = ya.preflight(CFG)
     assert r["verdict"] == "degraded"
     assert ya.PREFLIGHT_EXIT["degraded"] == 0
+
+
+def test_preflight_cloud_wordstat_not_probed_by_default(monkeypatch):
+    cfg = dict(CFG, wordstat_api_key="k", wordstat_folder_id="f")
+    monkeypatch.setattr(ya, "api_request", fake(ALIVE))
+    r = ya.preflight(cfg)
+    assert r["sources"]["wordstat"]["state"] == "not_probed"
+    assert r["verdict"] == "ok"
+
+
+def test_preflight_cloud_wordstat_probe(monkeypatch):
+    import yandex_wordstat as yws
+    cfg = dict(CFG, wordstat_api_key="k", wordstat_folder_id="f")
+    monkeypatch.setattr(ya, "api_request", fake(ALIVE))
+    monkeypatch.setattr(yws, "api_request", fake({"wordstat/topRequests": err(401, "Unknown api key")}))
+    r = ya.preflight(cfg, probe_wordstat=True)
+    assert r["sources"]["wordstat"]["state"] == "token_invalid"
+    assert r["verdict"] == "degraded"
+
+
+def test_preflight_legacy_wordstat_moved(monkeypatch):
+    cfg = dict(CFG, wordstat_token="y0_test")
+    routes = dict(ALIVE, userInfo=err(None, "certificate is not valid for 'api.wordstat.yandex.net'"))
+    monkeypatch.setattr(ya, "api_request", fake(routes))
+    r = ya.preflight(cfg)
+    assert r["sources"]["wordstat"]["state"] == "endpoint_moved"
+    assert "Cloud" in r["sources"]["wordstat"]["hint"]
 
 
 def test_preflight_no_token():

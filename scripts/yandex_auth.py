@@ -8,7 +8,9 @@ approved) the Wordstat API. The token is never printed or written to reports.
 Config file: ~/.config/claude-seo/yandex-api.json
     {
       "oauth_token": "<YANDEX_OAUTH_TOKEN>",
-      "wordstat_token": "<optional, defaults to oauth_token>",
+      "wordstat_api_key": "<Yandex Cloud API key, scope yc.search-api.execute>",
+      "wordstat_folder_id": "<Yandex Cloud folder id>",
+      "wordstat_token": "<legacy Wordstat OAuth token, defaults to oauth_token>",
       "metrika_counter_id": 12345678,
       "default_host": "https://example.ru",
       "token_expires": "2027-11-30"
@@ -17,12 +19,16 @@ Config file: ~/.config/claude-seo/yandex-api.json
 token_expires is optional: the date the OAuth token stops working (tokens live
 about a year). The preflight warns 14 days ahead.
 
+Wordstat now lives in the Yandex Cloud Search API (API key or IAM token +
+folder id); wordstat_token is the legacy OAuth API, used only as a fallback.
+
 Environment fallbacks: YANDEX_OAUTH_TOKEN, YANDEX_WORDSTAT_TOKEN,
+YANDEX_CLOUD_API_KEY, YANDEX_CLOUD_IAM_TOKEN, YANDEX_CLOUD_FOLDER_ID,
 YANDEX_METRIKA_COUNTER, YANDEX_DEFAULT_HOST.
 
 Usage:
     python yandex_auth.py --check [--json]
-    python yandex_auth.py --preflight [--host https://example.ru] [--json]
+    python yandex_auth.py --preflight [--host https://example.ru] [--probe-wordstat] [--json]
 
 --preflight runs before a Yandex audit. Exit codes: 0 = Webmaster usable,
 2 = Webmaster blocked (expired/revoked token, no access to the host),
@@ -59,6 +65,9 @@ def load_config() -> dict:
     config = {
         "oauth_token": None,
         "wordstat_token": None,
+        "wordstat_api_key": None,
+        "wordstat_iam_token": None,
+        "wordstat_folder_id": None,
         "metrika_counter_id": None,
         "default_host": None,
         "token_expires": None,
@@ -72,6 +81,9 @@ def load_config() -> dict:
     config["oauth_token"] = config["oauth_token"] or os.environ.get("YANDEX_OAUTH_TOKEN")
     config["wordstat_token"] = (config["wordstat_token"] or os.environ.get("YANDEX_WORDSTAT_TOKEN")
                                 or config["oauth_token"])
+    for key, env in (("wordstat_api_key", "YANDEX_CLOUD_API_KEY"), ("wordstat_iam_token", "YANDEX_CLOUD_IAM_TOKEN"),
+                     ("wordstat_folder_id", "YANDEX_CLOUD_FOLDER_ID")):
+        config[key] = config[key] or os.environ.get(env)
     config["metrika_counter_id"] = config["metrika_counter_id"] or os.environ.get("YANDEX_METRIKA_COUNTER")
     config["default_host"] = config["default_host"] or os.environ.get("YANDEX_DEFAULT_HOST")
     return config
@@ -80,7 +92,9 @@ def load_config() -> dict:
 def redact(text: object) -> str:
     """Strip anything that looks like an OAuth token from error text."""
     s = str(text)
-    s = re.sub(r"(OAuth|Bearer)\s+[A-Za-z0-9_\-\.]+", r"\1 <redacted>", s)
+    s = re.sub(r"(OAuth|Bearer|Api-Key)\s+[A-Za-z0-9_\-\.]+", r"\1 <redacted>", s, flags=re.I)
+    s = re.sub(r"\bt1\.[A-Za-z0-9_\-\.]{20,}", "<redacted>", s)  # Yandex Cloud IAM token
+    s = re.sub(r"\bAQVN[A-Za-z0-9_\-]{20,}", "<redacted>", s)  # Yandex Cloud API key
     return re.sub(r"y[0-3]_[A-Za-z0-9_\-]{20,}", "<redacted>", s)
 
 
@@ -154,10 +168,29 @@ def check(config: dict) -> dict:
         r = api_request("GET", "https://api-metrika.yandex.net/management/v1/counters", token,
                         params={"per_page": 1})
         out["metrika"] = "ok" if r["ok"] else f"error {r['status']}: {r['error']}"
-    wtoken = config.get("wordstat_token")
-    if wtoken:
-        r = api_request("POST", "https://api.wordstat.yandex.net/v1/userInfo", wtoken, scheme="Bearer", body={})
-        out["wordstat"] = "ok" if r["ok"] else f"error {r['status']}: {r['error']}"
+    ws = wordstat_status(config, probe=False)
+    out["wordstat"] = ws["state"] if ws["state"] in ("ok", "not_configured", "not_probed") else f"{ws['state']}: {ws.get('detail', '')}"
+    out["wordstat_backend"] = ws.get("backend")
+    return out
+
+
+def wordstat_status(config: dict, probe: bool = False) -> dict:
+    """
+    Wordstat liveness. Legacy: free /v1/userInfo. Cloud: a 1-phrase topRequests,
+    only when probe=True (Cloud Search API usage may be billed to the folder).
+    """
+    import yandex_wordstat  # local import: yandex_wordstat imports this module
+    be = yandex_wordstat.backend(config)
+    if not be:
+        return _source("not_configured")
+    if be["kind"] == "legacy":
+        r = api_request("POST", f"{yandex_wordstat.LEGACY_API}/userInfo", be["token"], scheme="Bearer", body={})
+    elif not probe:
+        return dict(_source("not_probed"), backend="cloud")
+    else:
+        r = yandex_wordstat._call(be, "topRequests", {"phrase": "купить", "numPhrases": 1})
+    out = _source(classify(r), None if r["ok"] else f"{r['status']}: {r['error']}")
+    out["backend"] = be["kind"]
     return out
 
 
@@ -180,6 +213,8 @@ def classify(r: dict) -> str:
     if status == 429:
         return "rate_limited"
     if status is None:
+        if "hostname mismatch" in err.lower() or "certificate is not valid for" in err.lower():
+            return "endpoint_moved"
         return "network"
     return "api_error"
 
@@ -190,6 +225,9 @@ STATE_HINTS = {
     "rate_limited": "Лимит запросов. Повторите через минуту.",
     "network": "API недоступен по сети.",
     "api_error": "API вернул ошибку.",
+    "endpoint_moved": "Хост API отдаёт чужой сертификат: API переехал. Для Вордстата - Yandex Cloud Search API "
+                      "(wordstat_api_key + wordstat_folder_id, см. /seo yandex setup).",
+    "not_probed": "Настроен, но не проверялся: запросы к Cloud Search API могут тарифицироваться. Проверка: --probe-wordstat.",
     "not_configured": "Токен не задан.",
 }
 
@@ -227,7 +265,7 @@ def _find_host(hosts: list, host: str) -> Optional[dict]:
     return same_name[0] if same_name else None
 
 
-def preflight(config: dict, host: Optional[str] = None) -> dict:
+def preflight(config: dict, host: Optional[str] = None, probe_wordstat: bool = False) -> dict:
     """
     Liveness check before an audit. Webmaster is the blocking source: an audit
     without it silently loses ИКС, diagnostics and queries.
@@ -281,19 +319,14 @@ def preflight(config: dict, host: Optional[str] = None) -> dict:
                         params={"per_page": 1})
         out["sources"]["metrika"] = _source(classify(r), None if r["ok"] else f"{r['status']}: {r['error']}")
 
-    wtoken = config.get("wordstat_token")
-    if wtoken:
-        r = api_request("POST", "https://api.wordstat.yandex.net/v1/userInfo", wtoken, scheme="Bearer", body={})
-        out["sources"]["wordstat"] = _source(classify(r), None if r["ok"] else f"{r['status']}: {r['error']}")
-    else:
-        out["sources"]["wordstat"] = _source("not_configured")
+    out["sources"]["wordstat"] = wordstat_status(config, probe=probe_wordstat)
 
     wm_state = out["sources"]["webmaster"]["state"]
     if wm_state == "not_configured":
         out["verdict"] = "no_token"
     elif wm_state != "ok":
         out["verdict"] = "blocked"
-    elif any(s["state"] not in ("ok", "not_configured") for s in out["sources"].values()):
+    elif any(s["state"] not in ("ok", "not_configured", "not_probed") for s in out["sources"].values()):
         out["verdict"] = "degraded"
     else:
         out["verdict"] = "ok"
@@ -312,11 +345,13 @@ def main() -> int:
     parser.add_argument("--preflight", action="store_true",
                         help="Liveness check before an audit; exit 2 if Webmaster is unusable")
     parser.add_argument("--host", help="--preflight: site that the audit is for (checks access to it)")
+    parser.add_argument("--probe-wordstat", action="store_true",
+                        help="--preflight: also make one real Cloud Wordstat request (may be billed)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     config = load_config()
     if args.preflight:
-        result = preflight(config, args.host or config.get("default_host"))
+        result = preflight(config, args.host or config.get("default_host"), args.probe_wordstat)
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
@@ -326,7 +361,8 @@ def main() -> int:
             for w in result["warnings"]:
                 print(f"  ! {w}")
         return PREFLIGHT_EXIT[result["verdict"]]
-    if not config.get("oauth_token") and not config.get("wordstat_token"):
+    if not args.preflight and not any(config.get(k) for k in (
+            "oauth_token", "wordstat_token", "wordstat_api_key", "wordstat_iam_token")):
         result = {"configured": False,
                   "hint": f"Create {CONFIG_PATH} with oauth_token, or set YANDEX_OAUTH_TOKEN. See /seo yandex setup."}
         print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else result["hint"])

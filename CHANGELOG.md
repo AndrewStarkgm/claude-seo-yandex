@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host_unverified, warns before the optional `token_expires` date, exits 2 when Webmaster is unusable.
   `webmaster audit` now fails (exit 2) when every section errors and marks partial results with
   `complete: false` and `failed_sections`, so an expired token no longer yields a silent audit without data.
+- `yandex_wordstat.py` moves to the Yandex Cloud Search API Wordstat endpoints
+  (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
+  `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat
+  website certificate; it stays as a fallback and the preflight reports it as `endpoint_moved`. New `--device`
+  option and `backend` command; weekly dynamics windows run Monday to Sunday, daily ones cover the last 60 days.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 

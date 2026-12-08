@@ -38,9 +38,11 @@ def test_host_id_formats():
 
 
 def test_redact_hides_tokens():
-    text = "401 for header OAuth y0_AgAAAABBBBccccDDDDeeeeFFFFggggHHHH and Bearer abc.def-123"
+    text = ("401 for header OAuth y0_AgAAAABBBBccccDDDDeeeeFFFFggggHHHH and Bearer abc.def-123 "
+            "Api-Key AQVNsecretsecretsecretsecret1234 key AQVNotherotherotherother5678 iam t1.9euelZqabcdefghijklmnopq")
     out = ya.redact(text)
     assert "y0_AgAA" not in out and "abc.def-123" not in out
+    assert "AQVNsecret" not in out and "AQVNother" not in out and "t1.9eu" not in out
     assert "<redacted>" in out
 
 
@@ -129,15 +131,85 @@ def test_metrika_engine_filter():
     assert ym._engine_filter(None) == ym.ORGANIC
 
 
-def test_wordstat_top_parsing_and_bearer():
+LEGACY = {"kind": "legacy", "token": "t", "scheme": "Bearer"}
+CLOUD = {"kind": "cloud", "token": "k", "scheme": "Api-Key", "folder_id": "b1gfolder"}
+
+
+def test_wordstat_legacy_top_parsing_and_bearer():
     data = {"totalCount": 5000, "topRequests": [{"phrase": "бензопила штиль", "count": 900}],
             "associations": [{"phrase": "цепь для бензопилы", "count": 300}]}
     args = argparse.Namespace(phrase="бензопила", region="65", limit=10)
     with patch.object(yws, "api_request", return_value=ok(data)) as m:
-        r = yws.cmd_top("t", args)
+        r = yws.cmd_top(LEGACY, args)
     assert r["data"]["total_count"] == 5000 and r["data"]["regions"] == [65]
     assert m.call_args.kwargs["scheme"] == "Bearer"
+    assert m.call_args.args[1] == yws.LEGACY_API + "/topRequests"
     assert m.call_args.kwargs["body"]["regions"] == [65]
+    assert "folderId" not in m.call_args.kwargs["body"]
+
+
+def test_wordstat_cloud_top_string_counts_and_folder():
+    data = {"totalCount": "48885", "results": [{"phrase": "бензопила", "count": "48885"}],
+            "associations": [{"phrase": "пила цепная", "count": "120"}]}
+    args = argparse.Namespace(phrase="бензопила", region="213", limit=5000, device="phone")
+    with patch.object(yws, "api_request", return_value=ok(data)) as m:
+        r = yws.cmd_top(CLOUD, args)
+    body = m.call_args.kwargs["body"]
+    assert m.call_args.args[1] == "https://searchapi.api.cloud.yandex.net/v2/wordstat/topRequests"
+    assert m.call_args.kwargs["scheme"] == "Api-Key"
+    assert body["folderId"] == "b1gfolder" and body["regions"] == ["213"]
+    assert body["numPhrases"] == 2000 and body["devices"] == ["DEVICE_PHONE"]
+    assert r["data"]["total_count"] == 48885
+    assert r["data"]["top"] == [{"phrase": "бензопила", "count": 48885}]
+    assert r["data"]["associations"][0]["count"] == 120
+
+
+def test_wordstat_legacy_total_falls_back_to_first_row():
+    data = {"topRequests": [{"phrase": "бензопила", "count": 777}, {"phrase": "бензопила штиль", "count": 9}]}
+    args = argparse.Namespace(phrase="бензопила", region=None, limit=1)
+    with patch.object(yws, "api_request", return_value=ok(data)):
+        assert yws.cmd_top(LEGACY, args)["data"]["total_count"] == 777
+
+
+def test_wordstat_cloud_dynamics_enum_and_rfc3339():
+    data = {"results": [{"date": "2026-10-01T00:00:00Z", "count": "1500", "share": "0.0123"}]}
+    args = argparse.Namespace(phrase="бензопила", region=None, period="monthly")
+    with patch.object(yws, "api_request", return_value=ok(data)) as m:
+        r = yws.cmd_dynamics(CLOUD, args)
+    body = m.call_args.kwargs["body"]
+    assert body["period"] == "PERIOD_MONTHLY"
+    assert body["fromDate"].endswith("-01T00:00:00Z") and body["toDate"].endswith("T00:00:00Z")
+    assert r["data"]["points"] == [{"date": "2026-10-01", "count": 1500, "share": 0.0123}]
+
+
+def test_wordstat_weekly_window_monday_to_sunday():
+    args = argparse.Namespace(phrase="x", region=None, period="weekly")
+    with patch.object(yws, "api_request", return_value=ok({"dynamics": []})) as m:
+        yws.cmd_dynamics(LEGACY, args)
+    body = m.call_args.kwargs["body"]
+    import datetime as dt
+    assert dt.date.fromisoformat(body["fromDate"]).weekday() == 0
+    assert dt.date.fromisoformat(body["toDate"]).weekday() == 6
+
+
+def test_wordstat_cloud_regions():
+    data = {"results": [{"region": "65", "count": "10", "share": "0.1", "affinityIndex": "130.5"},
+                        {"region": "213", "count": "90", "share": "0.9", "affinityIndex": "99"}]}
+    args = argparse.Namespace(phrase="бензопила", type="cities", limit=10)
+    with patch.object(yws, "api_request", return_value=ok(data)) as m:
+        r = yws.cmd_regions(CLOUD, args)
+    assert m.call_args.kwargs["body"]["region"] == "REGION_CITIES"
+    assert r["data"]["regions"][0] == {"region_id": 213, "count": 90, "share": 0.9,
+                                       "affinity_index": 99.0, "name": "Москва"}
+
+
+def test_wordstat_backend_selection():
+    assert yws.backend({"wordstat_api_key": "k", "wordstat_folder_id": "f", "wordstat_token": "t"})["kind"] == "cloud"
+    assert yws.backend({"wordstat_iam_token": "i", "wordstat_folder_id": "f"})["scheme"] == "Bearer"
+    assert yws.backend({"wordstat_api_key": "k", "wordstat_token": "t"})["kind"] == "legacy"  # no folder
+    assert yws.backend({}) is None
+    safe = yws.describe(yws.backend({"wordstat_api_key": "SECRET-KEY-123", "wordstat_folder_id": "f"}))
+    assert "SECRET-KEY-123" not in str(safe) and safe["backend"] == "cloud"
 
 
 def test_region_table_has_key_cities():
