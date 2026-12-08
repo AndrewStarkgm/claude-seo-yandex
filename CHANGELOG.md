@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Product/Offer and OfferCatalog required fields (brand, availability, image as URL) checked with desktop
   AND mobile user agents, desktop-vs-mobile diff, YML feed completeness and feed-vs-page price/availability.
   `/seo yandex goods` and `/seo yandex feed`; the Yandex audit runs it for e-commerce sites.
+- `yandex_commerce_check.py` (`/seo yandex commerce`): Yandex commercial factors - contacts, ИНН/ОГРН,
+  delivery/payment/returns/offer/privacy pages, city / hours / phone contradictions between home title,
+  service pages and Organization markup.
+- `yandex_demand_gap.py` (`/seo yandex demand`): Webmaster / Wordstat queries run through the site search;
+  reports queries with demand and zero products.
+- `bitrix_seo_check.py` (`/seo yandex bitrix`): 1C-Bitrix / Aspro checks - composite cache, trailing-slash 301,
+  smart-filter / pagination / section soft-404, AggregateRating without reviews, separate mobile template.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 

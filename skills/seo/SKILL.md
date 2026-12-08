@@ -50,7 +50,7 @@ extension is also installable (see "Optional Extensions" below).
 | `/seo maps [command] [args]` | Maps intelligence (geo-grid, GBP audit, reviews, competitors) |
 | `/seo hreflang [url]` | Hreflang/i18n SEO audit and generation |
 | `/seo google [command] [url]` | Google SEO APIs (GSC, PageSpeed, CrUX, Indexing, GA4) |
-| `/seo yandex [command] [url]` | Yandex SEO: Webmaster (ИКС, индекс, диагностика, запросы), Metrika organic, Wordstat, регион, robots под Яндекс, разметка и YML-фид для Яндекс Товаров |
+| `/seo yandex [command] [url]` | Yandex SEO: Webmaster (ИКС, индекс, диагностика, запросы), Metrika organic, Wordstat, регион, robots под Яндекс, разметка и YML-фид для Яндекс Товаров, коммерческие факторы, спрос без товара, проверки Битрикса |
 | `/seo backlinks <url>` | Backlink profile analysis (free: Moz, Bing, CC; premium: DataForSEO) |
 | `/seo cluster <seed-keyword>` | SERP-based semantic clustering and content architecture |
 | `/seo sxo <url>` | Search Experience Optimization: page-type analysis, user stories, personas |

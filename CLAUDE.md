@@ -90,7 +90,7 @@ claude-seo/
     seo-flow.md                  # FLOW framework integration
   hooks/                           # Quality gate hooks
     hooks.json                   # PostToolUse schema validation
-  scripts/                         # 64 Python execution scripts
+  scripts/                         # 68 Python execution scripts
     google_auth.py               # Credential management (OAuth, SA, API key, 4-tier detection)
     backlinks_auth.py            # Backlink API credential management (Moz, Bing)
     moz_api.py                   # Moz Link Explorer API (DA/PA, spam, domains, anchors)
@@ -99,6 +99,10 @@ claude-seo/
     yandex_webmaster.py          # Yandex.Webmaster API v4: ИКС, index, diagnostics, queries, recrawl (fork)
     yandex_metrika.py            # Yandex.Metrika organic traffic by engine/page/city/subdomain (fork)
     yandex_wordstat.py           # Yandex Wordstat API: demand, dynamics, regions (fork)
+    yandex_goods_check.py        # Yandex Products markup (desktop+mobile) and YML feed vs pages (fork)
+    yandex_commerce_check.py     # Yandex commercial factors: contacts, ИНН/ОГРН, terms pages, NAP contradictions (fork)
+    yandex_demand_gap.py         # Search demand without products via the site search (fork)
+    bitrix_seo_check.py          # 1C-Bitrix / Aspro: composite, slash 301, filter/pagination soft-404, fake rating (fork)
     commoncrawl_graph.py         # Common Crawl web graph parser (PageRank, in-degree)
     verify_backlinks.py          # Backlink existence verification crawler
     pagespeed_check.py           # PSI v5 + CrUX API
