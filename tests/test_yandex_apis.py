@@ -215,3 +215,15 @@ def test_wordstat_backend_selection():
 def test_region_table_has_key_cities():
     for city in ("Москва", "Санкт-Петербург", "Новосибирск", "Красноярск", "Екатеринбург"):
         assert isinstance(yws.REGION_IDS[city], int)
+
+
+def test_cloud_env_names_ai_studio(monkeypatch):
+    monkeypatch.setattr(ya, "CONFIG_PATH", "/nonexistent/yandex-api.json")
+    for e in ("YANDEX_CLOUD_API_KEY", "YANDEX_CLOUD_FOLDER_ID", "YANDEX_CLOUD_IAM_TOKEN"):
+        monkeypatch.delenv(e, raising=False)
+    monkeypatch.setenv("YANDEX_AI_STUDIO_API_KEY", "k1")
+    monkeypatch.setenv("YANDEX_AI_STUDIO_FOLDER_ID", "f1")
+    c = ya.load_config()
+    assert c["wordstat_api_key"] == "k1" and c["wordstat_folder_id"] == "f1"
+    monkeypatch.setenv("YANDEX_CLOUD_API_KEY", "k0")
+    assert ya.load_config()["wordstat_api_key"] == "k0"

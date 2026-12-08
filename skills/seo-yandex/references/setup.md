@@ -40,7 +40,8 @@
 `token_expires` (необязательно) - дата, когда токен перестанет работать (дата выдачи + год).
 Проверка перед аудитом предупредит за 14 дней.
 Или переменные окружения: `YANDEX_OAUTH_TOKEN`, `YANDEX_CLOUD_API_KEY`, `YANDEX_CLOUD_FOLDER_ID`,
-`YANDEX_CLOUD_IAM_TOKEN`, `YANDEX_WORDSTAT_TOKEN` (старый API), `YANDEX_METRIKA_COUNTER`,
+`YANDEX_CLOUD_IAM_TOKEN` (или `YANDEX_AI_STUDIO_API_KEY` / `_FOLDER_ID` / `_IAM_TOKEN`),
+`YANDEX_WORDSTAT_TOKEN` (старый API), `YANDEX_METRIKA_COUNTER`,
 `YANDEX_DEFAULT_HOST`.
 
 ## 3. Проверка

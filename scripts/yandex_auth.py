@@ -23,7 +23,8 @@ Wordstat now lives in the Yandex Cloud Search API (API key or IAM token +
 folder id); wordstat_token is the legacy OAuth API, used only as a fallback.
 
 Environment fallbacks: YANDEX_OAUTH_TOKEN, YANDEX_WORDSTAT_TOKEN,
-YANDEX_CLOUD_API_KEY, YANDEX_CLOUD_IAM_TOKEN, YANDEX_CLOUD_FOLDER_ID,
+YANDEX_CLOUD_API_KEY, YANDEX_CLOUD_IAM_TOKEN, YANDEX_CLOUD_FOLDER_ID (or the
+YANDEX_AI_STUDIO_* names),
 YANDEX_METRIKA_COUNTER, YANDEX_DEFAULT_HOST.
 
 Usage:
@@ -81,9 +82,10 @@ def load_config() -> dict:
     config["oauth_token"] = config["oauth_token"] or os.environ.get("YANDEX_OAUTH_TOKEN")
     config["wordstat_token"] = (config["wordstat_token"] or os.environ.get("YANDEX_WORDSTAT_TOKEN")
                                 or config["oauth_token"])
-    for key, env in (("wordstat_api_key", "YANDEX_CLOUD_API_KEY"), ("wordstat_iam_token", "YANDEX_CLOUD_IAM_TOKEN"),
-                     ("wordstat_folder_id", "YANDEX_CLOUD_FOLDER_ID")):
-        config[key] = config[key] or os.environ.get(env)
+    for key, envs in (("wordstat_api_key", ("YANDEX_CLOUD_API_KEY", "YANDEX_AI_STUDIO_API_KEY")),
+                      ("wordstat_iam_token", ("YANDEX_CLOUD_IAM_TOKEN", "YANDEX_AI_STUDIO_IAM_TOKEN")),
+                      ("wordstat_folder_id", ("YANDEX_CLOUD_FOLDER_ID", "YANDEX_AI_STUDIO_FOLDER_ID"))):
+        config[key] = config[key] or next((os.environ[e] for e in envs if os.environ.get(e)), None)
     config["metrika_counter_id"] = config["metrika_counter_id"] or os.environ.get("YANDEX_METRIKA_COUNTER")
     config["default_host"] = config["default_host"] or os.environ.get("YANDEX_DEFAULT_HOST")
     return config

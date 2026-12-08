@@ -34,7 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
   `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat
   website certificate; it stays as a fallback and the preflight reports it as `endpoint_moved`. New `--device`
-  option and `backend` command; weekly dynamics windows run Monday to Sunday, daily ones cover the last 60 days.
+  option and `backend` command; weekly dynamics windows run Monday to Sunday, daily ones stay inside the
+  API's 60-day limit. Cloud credentials are also read from `YANDEX_AI_STUDIO_*` environment variables.
+  Verified against the live API: top, dynamics (monthly/weekly/daily), regions, devices.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 

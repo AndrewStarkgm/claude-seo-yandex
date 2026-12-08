@@ -151,9 +151,9 @@ def cmd_dynamics(be, args):
     if args.period == "weekly":  # Monday .. Sunday
         from_date -= dt.timedelta(days=from_date.weekday())
         to_date -= dt.timedelta(days=(to_date.weekday() + 1) % 7)
-    elif args.period == "daily":  # only the last 60 days exist
+    elif args.period == "daily":  # API rejects fromDate older than 60 days counted from today
         to_date = dt.date.today() - dt.timedelta(days=1)
-        from_date = to_date - dt.timedelta(days=59)
+        from_date = dt.date.today() - dt.timedelta(days=58)
     if be["kind"] == "cloud":
         body = {"phrase": args.phrase, "period": f"PERIOD_{args.period.upper()}",
                 "fromDate": f"{from_date.isoformat()}T00:00:00Z", "toDate": f"{to_date.isoformat()}T00:00:00Z"}
