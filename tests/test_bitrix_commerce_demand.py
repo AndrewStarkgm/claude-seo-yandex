@@ -122,3 +122,22 @@ def test_count_results():
     assert dg.count_results(tiles) == 2
     assert dg.count_results("<div>ничего не найдено</div>") == 0
     assert dg.count_results('<div class="tile"></div><div class="tile"></div>', r'class="tile"') == 2
+
+
+def test_street_adjective_is_not_a_city():
+    # live eks-electromarket.ru: «Волгоградский проспект» is a Moscow street, not Volgograd
+    assert yc.cities("Москва, ул. Волгоградский проспект д. 32") == {"Москва"}
+    assert yc.cities("Рязанский проспект, Ярославское шоссе") == set()
+    assert yc.cities("г. Люберцы, Раменское, в Раменском") == {"Люберцы", "Раменское"}
+
+
+def test_info_queries_skipped_and_blind_search(monkeypatch):
+    assert dg.is_info("что такое пуэ") and dg.is_info("шввп расшифровка") and dg.is_info('"как установить автомат')
+    assert dg.is_info("osram или philips что лучше")
+    assert not dg.is_info("накладная розетка") and not dg.is_info("реле времени на дин рейку")
+    js = json.dumps({"queries": [{"query": "розетка анам купить", "shows": 44, "page": "/catalog/rozetki/anam/"}]})
+    q = dg.load_queries(js)
+    assert q[0]["page"] == "/catalog/rozetki/anam/"
+    monkeypatch.setattr(dg, "_fetch", lambda url: {"status_code": 200, "content": "<div>пусто</div>"})
+    res = dg.run(q + [{"query": "шинка", "demand": 5}], "https://shop.ru/catalog/?q={q}", None, 0)
+    assert res[0]["blind"] is True and "blind" not in res[1]

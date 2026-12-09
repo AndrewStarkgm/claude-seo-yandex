@@ -12,6 +12,9 @@ Queries file formats:
   * JSON: a list of objects with a query field (query / query_text / text / phrase) and an optional
     demand field (shows / impressions / count / demand), or {"queries": [...]} - the output of
     `yandex_webmaster.py queries --json` and of the MCP webmaster_get_search_queries tool both fit.
+  Informational queries (как / что / какой / расшифровка / что лучше) are skipped: they land on articles.
+  A zero result for a query whose Yandex landing page is a product or catalog URL is reported as
+  "blind": the item exists, the site search does not find it.
 
 Usage:
     python yandex_demand_gap.py --queries q.txt --search-url "https://site.ru/catalog/?q={q}" [--limit 100] [--json]
@@ -59,7 +62,7 @@ def load_queries(raw: str) -> list:
             data = data.get("queries") or data.get("data") or data.get("items") or []
         for o in data if isinstance(data, list) else []:
             if isinstance(o, str):
-                rows.append((o, 0))
+                rows.append((o, 0, None))
             elif isinstance(o, dict):
                 q = next((o[k] for k in QUERY_KEYS if o.get(k)), None)
                 ind = o.get("indicators") if isinstance(o.get("indicators"), dict) else {}
@@ -67,18 +70,20 @@ def load_queries(raw: str) -> list:
                 if d is None:
                     d = next((ind[k] for k in ("TOTAL_SHOWS", "shows") if ind.get(k) is not None), 0)
                 if q:
-                    rows.append((q, _num(d)))
+                    rows.append((q, _num(d), o.get("page")))
     except ValueError:
         for line in raw.splitlines():
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
             q, _, d = line.partition("\t")
-            rows.append((q.strip(), _num(d)))
-    for q, d in rows:
+            rows.append((q.strip(), _num(d), None))
+    for q, d, page in rows:
         k = re.sub(r"\s+", " ", q.lower().strip())
         if k and (k not in out or out[k]["demand"] < d):
             out[k] = {"query": q.strip(), "demand": d}
+            if page:
+                out[k]["page"] = page
     return sorted(out.values(), key=lambda x: -x["demand"])
 
 
@@ -102,13 +107,27 @@ def _fetch(url: str) -> dict:
     return r
 
 
+# Informational queries ("что такое ПУЭ", "как заизолировать провода") land on articles; an empty
+# product search for them is not missing stock. They are skipped unless --include-info.
+INFO_RE = re.compile(r"^(как|что|чем|какой|какая|какое|какие|каким|зачем|почему|сколько|где|можно ли|нужно ли)\b"
+                     r"|расшифровк|что лучше|\bили\b.*лучше|своими руками|схем[аы] подключ|\bэто$", re.I)
+PRODUCT_PATH = re.compile(r"^/(catalog|product)/", re.I)
+
+
+def is_info(q: str) -> bool:
+    return bool(INFO_RE.search(q.strip().strip('"')))
+
+
 def run(queries: list, search_url: str, item_regex: Optional[str], delay: float) -> list:
     res = []
     for q in queries:
         url = search_url.replace("{q}", quote_plus(q["query"]))
         r = _fetch(url)
         n = count_results(r["content"], item_regex) if r.get("status_code") == 200 else None
-        res.append({**q, "results": n, "status": r.get("status_code") or r.get("error"), "url": url})
+        row = {**q, "results": n, "status": r.get("status_code") or r.get("error"), "url": url}
+        if n == 0 and PRODUCT_PATH.match(q.get("page") or ""):
+            row["blind"] = True  # Yandex ranks a product/catalog page for it, the site search finds nothing
+        res.append(row)
         time.sleep(delay)
     return res
 
@@ -122,19 +141,29 @@ def main():
     ap.add_argument("--limit", type=int, default=100, help="top N queries by demand")
     ap.add_argument("--item-regex", help="regex counting product tiles instead of markup")
     ap.add_argument("--delay", type=float, default=1.0)
+    ap.add_argument("--include-info", action="store_true", help="also check informational queries (как, что, ...)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if "{q}" not in a.search_url:
         ap.error("--search-url must contain {q}")
     with open(a.queries, encoding="utf-8") as fh:
-        qs = load_queries(fh.read())[: a.limit]
+        allq = load_queries(fh.read())
+    info = [] if a.include_info else [q for q in allq if is_info(q["query"])]
+    qs = [q for q in allq if a.include_info or not is_info(q["query"])][: a.limit]
     res = run(qs, a.search_url, a.item_regex, a.delay)
     zero = [r for r in res if r["results"] == 0]
     few = [r for r in res if r["results"] in (1, 2)]
+    blind = [r for r in zero if r.get("blind")]
     if a.json:
-        print(json.dumps({"checked": len(res), "zero": zero, "few": few, "all": res}, ensure_ascii=False, indent=2))
+        print(json.dumps({"checked": len(res), "skipped_info": len(info), "zero": zero, "blind": blind,
+                          "few": few, "all": res}, ensure_ascii=False, indent=2))
         return
-    print(f"Проверено запросов: {len(res)}; без товаров: {len(zero)}; 1-2 товара: {len(few)}")
+    print(f"Проверено запросов: {len(res)}; без товаров: {len(zero)}; 1-2 товара: {len(few)}; "
+          f"информационных пропущено: {len(info)}")
+    if blind:
+        print("\nПОИСК СЛЕП (Яндекс ведёт запрос на карточку или каталог, а поиск сайта пуст):")
+        for r in blind:
+            print(f"  {r['demand']:>7}  {r['query']}   -> {r['page']}")
     for title, rows in (("НИЧЕГО НЕ НАЙДЕНО", zero), ("1-2 ТОВАРА", few)):
         if rows:
             print(f"\n{title}:")

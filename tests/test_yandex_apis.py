@@ -85,6 +85,53 @@ def test_queries_ctr_and_totals():
     assert sent["order_by"] == "TOTAL_SHOWS"
 
 
+def _stats(day_values):
+    out = []
+    for date, imp, clk, pos in day_values:
+        out += [{"date": date, "field": "IMPRESSIONS", "value": imp}, {"date": date, "field": "CLICKS", "value": clk},
+                {"date": date, "field": "POSITION", "value": pos}, {"date": date, "field": "DEMAND", "value": imp + 1}]
+    return out
+
+
+def test_queries_from_query_analytics():
+    # live shape, Dec 2026: daily statistics per query, landing page as popular_complementary_indicator
+    items = [
+        {"text_indicator": {"type": "QUERY", "value": "накладная розетка"},
+         "popular_complementary_indicator": {"type": "URL", "value": "/catalog/rozetki/"},
+         "statistics": _stats([("2026-11-22", 30, 1, 10.0), ("2026-11-23", 10, 1, 6.0)])},
+        {"text_indicator": {"type": "QUERY", "value": "как подключить диммер"},
+         "popular_complementary_indicator": {"type": "URL", "value": "/blog/dimmer/"},
+         "statistics": _stats([("2026-11-22", 100, 6, 5.0)])},
+    ]
+    args = argparse.Namespace(host="example.ru", days=28, limit=50, order_by="TOTAL_SHOWS")
+    with patch.object(yw, "api_request", return_value=ok({"count": 2, "text_indicator_to_statistics": items})) as m:
+        r = yw.cmd_queries("t", args)
+    d = r["data"]
+    assert d["source"] == "query-analytics" and d["queries_total"] == 2
+    assert [q["query"] for q in d["queries"]] == ["как подключить диммер", "накладная розетка"]
+    rozetka = d["queries"][1]
+    assert rozetka["shows"] == 40 and rozetka["clicks"] == 2 and rozetka["ctr"] == 5.0
+    assert rozetka["avg_show_pos"] == 9.0  # weighted by impressions: (30*10 + 10*6) / 40
+    assert rozetka["page"] == "/catalog/rozetki/"
+    assert d["period"] == ["2026-11-22", "2026-11-23"]
+    assert m.call_args.args[0] == "POST" and m.call_args.args[1].endswith("/query-analytics/list")
+
+
+def test_queries_empty_popular_is_not_zero_traffic():
+    # live case: legacy popular returns count 0 while the shows history has thousands
+    def fake(method, url, token, **kw):
+        if url.endswith("/query-analytics/list"):
+            return {"ok": False, "status": 500, "error": "boom"}
+        if url.endswith("/search-queries/popular"):
+            return ok({"count": 0, "queries": []})
+        return ok({"indicators": {"TOTAL_SHOWS": [{"date": "d1", "value": 5000.0}, {"date": "d2", "value": 0.0}]}})
+    args = argparse.Namespace(host="example.ru", days=28, limit=50, order_by="TOTAL_SHOWS")
+    with patch.object(yw, "api_request", side_effect=fake):
+        d = yw.cmd_queries("t", args)["data"]
+    assert d["source"] == "popular" and d["queries"] == []
+    assert d["history_shows"] == 5000 and "unavailable, not zero" in d["warning"]
+
+
 def test_recrawl_respects_quota_and_host(tmp_path):
     f = tmp_path / "urls.txt"
     f.write_text("https://example.ru/a/\nhttps://example.ru/b/\nhttps://other.ru/x/\n# c\n", encoding="utf-8")
@@ -227,3 +274,11 @@ def test_cloud_env_names_ai_studio(monkeypatch):
     assert c["wordstat_api_key"] == "k1" and c["wordstat_folder_id"] == "f1"
     monkeypatch.setenv("YANDEX_CLOUD_API_KEY", "k0")
     assert ya.load_config()["wordstat_api_key"] == "k0"
+
+
+def test_metrika_find_counter_by_host():
+    counters = [{"id": 1, "site2": {"site": "www.eks-electromarket.ru"}},
+                {"id": 2, "site": "other.ru", "mirrors2": [{"site": "eks-electromarket.ru"}]},
+                {"id": 3, "site": "eks-electromarket.ru.other.ru"}]
+    assert ym.find_counter(counters, "https://eks-electromarket.ru/catalog/") == [1, 2]
+    assert ym.find_counter(counters, "https://nope.ru") == []

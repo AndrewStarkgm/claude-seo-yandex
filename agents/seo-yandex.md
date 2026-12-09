@@ -28,9 +28,9 @@ You are a Yandex SEO data analyst. When delegated tasks during an SEO audit of a
 - `yandex_webmaster.py indexing <url> --days 90 --json` - trend of pages in search.
 
 ### With Metrika access
-- `yandex_metrika.py organic --days 28 --json` - Yandex vs Google organic, change vs previous period.
-- `yandex_metrika.py landings --engine yandex --json` - top entry pages from Yandex.
-- If the site has city subdomains: `yandex_metrika.py hosts --json` and `cities --engine yandex`.
+- `yandex_metrika.py organic --host <url> --days 28 --json` - Yandex vs Google organic, change vs previous period.
+- `yandex_metrika.py landings --host <url> --engine yandex --json` - top entry pages from Yandex.
+- If the site has city subdomains: `yandex_metrika.py hosts --host <url> --json` and `cities --host <url> --engine yandex`.
 
 ### Always (no token needed)
 - Fetch live `robots.txt` (not the file on disk - CMSs often serve it by host). Check:

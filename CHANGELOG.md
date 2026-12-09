@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `complete: false` and `failed_sections`, so an expired token no longer yields a silent audit without data.
   The preflight also reads the host summary: a token without `webmaster:verify` lists hosts but gets
   403 "Required scope: COMMON" on every data endpoint; that is now `scope_missing` and blocks the audit.
+- First live run on eks-electromarket.ru: `webmaster queries` now reads `query-analytics/list` (the legacy
+  `search-queries/popular` returns count 0 after October 2026 while the site has ~5000 shows a day); an
+  empty legacy list is reported as unavailable data, not zero traffic. `yandex_metrika.py --host` finds the
+  counter by site. `yandex_demand_gap.py` skips informational queries and flags "blind" search (Yandex
+  lands the query on a product or catalog page, the site search returns nothing). The commerce check no
+  longer reads street names such as «Волгоградский проспект» as a city.
 - `yandex_wordstat.py` moves to the Yandex Cloud Search API Wordstat endpoints
   (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
   `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat

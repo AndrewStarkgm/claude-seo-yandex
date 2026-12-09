@@ -179,7 +179,7 @@ def test_audit_partial_is_marked(monkeypatch):
     monkeypatch.setattr(yw, "_user_id_cache", 7)
     monkeypatch.setattr(yw, "api_request", fake({
         "/summary": ok({"sqi": 10}), "/diagnostics": ok({"problems": {}}),
-        "/search-queries": err(500, "boom")}))
+        "/query-analytics": err(500, "boom"), "/search-queries": err(500, "boom")}))
     r = yw.cmd_audit("t", _args())
     assert r["ok"] is True
     assert r["data"]["complete"] is False

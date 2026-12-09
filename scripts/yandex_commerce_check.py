@@ -86,8 +86,18 @@ def norm_hours(h: tuple) -> str:
     return f"{int(h[0]):02d}:{h[1]}-{int(h[2]):02d}:{h[3]}"
 
 
+_ADJ_END = re.compile(r"ск(ий|ая|ое|ого|ом|ой|ому|их|ую)$")
+
+
 def cities(text: str) -> set:
-    return {CITY_STEMS[m.group(1)] for m in CITY_RE.finditer(text or "")}
+    """City names in text. Street adjectives are not cities: «Волгоградский проспект» is Moscow."""
+    out = set()
+    for m in CITY_RE.finditer(text or ""):
+        city = CITY_STEMS[m.group(1)]
+        if _ADJ_END.search(m.group(0)) and not city.endswith("ское"):
+            continue
+        out.add(city)
+    return out
 
 
 def page_text(html: str) -> str:

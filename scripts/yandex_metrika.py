@@ -10,7 +10,8 @@ Usage:
     python yandex_metrika.py hosts     [--counter N] [--days 28] [--json]     # organic by start domain (subdomains)
     python yandex_metrika.py phrases   [--counter N] [--days 28] [--json]     # search phrases (mostly "not set" - Yandex hides them)
 
-Counter id: --counter, or metrika_counter_id in ~/.config/claude-seo/yandex-api.json.
+Counter id: --counter, or --host https://site.ru (finds the counter whose site matches; an agency token
+sees dozens of counters), or metrika_counter_id in ~/.config/claude-seo/yandex-api.json.
 """
 
 import argparse
@@ -69,6 +70,27 @@ def cmd_counters(token, counter, args):
     return r
 
 
+def _bare(site: str) -> str:
+    s = (site or "").lower().strip()
+    for pre in ("https://", "http://"):
+        if s.startswith(pre):
+            s = s[len(pre):]
+    s = s.split("/")[0]
+    return s[4:] if s.startswith("www.") else s
+
+
+def find_counter(counters: list, host: str):
+    """Counter ids whose site (or mirror) is the host, ignoring scheme and www. -> list of ids."""
+    want = _bare(host)
+    hits = []
+    for c in counters:
+        sites = [(c.get("site2") or {}).get("site") or c.get("site")]
+        sites += [m.get("site") if isinstance(m, dict) else m for m in (c.get("mirrors2") or c.get("mirrors") or [])]
+        if any(_bare(x) == want for x in sites if x):
+            hits.append(c["id"])
+    return hits
+
+
 def cmd_organic(token, counter, args):
     cur = _report(token, counter, *_period(args.days), METRICS, "ym:s:lastSearchEngineRoot")
     prev = _report(token, counter, *_period(args.days, args.days), METRICS, "ym:s:lastSearchEngineRoot")
@@ -111,6 +133,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Yandex.Metrika organic traffic for Claude SEO")
     p.add_argument("command", choices=sorted(COMMANDS))
     p.add_argument("--counter")
+    p.add_argument("--host", help="site URL: pick its counter automatically")
     p.add_argument("--days", type=int, default=28)
     p.add_argument("--engine", choices=["yandex", "google", "bing", "mail_ru"])
     p.add_argument("--limit", type=int, default=30)
@@ -121,9 +144,19 @@ def main() -> int:
     if not token:
         print("Error: no Yandex OAuth token. Run /seo yandex setup.", file=sys.stderr)
         return 1
-    counter = args.counter or cfg.get("metrika_counter_id")
+    counter = args.counter
+    if not counter and args.host and args.command != "counters":
+        r = api_request("GET", "https://api-metrika.yandex.net/management/v1/counters", token,
+                        params={"per_page": 1000})
+        hits = find_counter(r["data"].get("counters", []), args.host) if r["ok"] else []
+        if len(hits) != 1:
+            print(f"Error: {'no' if not hits else len(hits)} Metrika counters for {args.host}"
+                  f"{': ' + ', '.join(map(str, hits)) if hits else ''}. Pass --counter.", file=sys.stderr)
+            return 1
+        counter = hits[0]
+    counter = counter or cfg.get("metrika_counter_id")
     if args.command != "counters" and not counter:
-        p.error("counter id required (--counter or metrika_counter_id in yandex-api.json)")
+        p.error("counter id required (--counter, --host or metrika_counter_id in yandex-api.json)")
     r = COMMANDS[args.command](token, counter, args)
     if not r["ok"]:
         print(f"Error ({r.get('status')}): {r['error']}", file=sys.stderr)
