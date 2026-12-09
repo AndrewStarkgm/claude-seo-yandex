@@ -10,6 +10,10 @@ Usage:
     python google_report.py --type gsc-performance --data gsc-data.json --domain example.com
     python google_report.py --type indexation --data inspect-data.json --domain example.com
     python google_report.py --type full --data full-data.json --domain example.com
+    python google_report.py --type yandex --data yandex-audit.json --domain example.ru   # Russian, Yandex data
+
+PDF engine: WeasyPrint; when its GTK/Pango libraries are missing (typical on Windows) the HTML is
+printed by a headless Chromium-family browser (Chrome, Edge, Chromium; override with CLAUDE_SEO_BROWSER).
     cat data.json | python google_report.py --type cwv-audit --domain example.com
 """
 
@@ -2078,6 +2082,8 @@ def generate_report(report_type, data, domain, output_dir, output_format="pdf"):
         Dictionary with output paths.
     """
     output_dir = Path(output_dir)
+    if report_type == "yandex":
+        return _generate_yandex_report(data, domain, output_dir, output_format)
     charts_dir = output_dir / "charts"
     charts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2391,15 +2397,9 @@ def generate_report(report_type, data, domain, output_dir, output_format="pdf"):
         result["files"].append(str(html_path))
 
     if output_format in ("pdf", "both", "all"):
-        if HTML is None:
-            result["error"] = (
-                "weasyprint is required for PDF generation. "
-                "Install the report dependencies from requirements.txt."
-            )
-            return result
         pdf_path = output_dir / f"{base_name}.pdf"
         try:
-            HTML(string=html_content).write_pdf(str(pdf_path))
+            result["engine"] = _html_to_pdf(html_content, pdf_path)
             result["files"].append(str(pdf_path))
             # Post-generation review
             review = _review_pdf(str(pdf_path), html_content)
@@ -2465,6 +2465,344 @@ def _review_pdf(pdf_path: str, html_content: str) -> dict:
         review["status"] = f"WARN ({len(review['issues'])} issues)"
 
     return review
+
+
+# ─── PDF rendering (WeasyPrint, headless Chromium fallback) ─────────────────
+
+def _find_browser():
+    """Chromium-family browser for PDF printing when WeasyPrint's GTK/Pango libraries are missing."""
+    import shutil
+    env = os.environ.get("CLAUDE_SEO_BROWSER")
+    if env and os.path.exists(env):
+        return env
+    for name in ("chromium", "chromium-browser", "google-chrome", "chrome", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return found
+    candidates = [
+        os.path.join(os.environ.get(v, ""), *rest)
+        for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
+        for rest in (("Google", "Chrome", "Application", "chrome.exe"),
+                     ("Microsoft", "Edge", "Application", "msedge.exe"))
+        if os.environ.get(v)
+    ] + ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+         "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+    return next((c for c in candidates if os.path.exists(c)), None)
+
+
+def _html_to_pdf(html_content: str, pdf_path: Path) -> str:
+    """Render HTML to PDF. Returns the engine name; raises RuntimeError when no engine works."""
+    if HTML is not None:
+        HTML(string=html_content, base_url=str(pdf_path.parent)).write_pdf(str(pdf_path))
+        return "weasyprint"
+    browser = _find_browser()
+    if not browser:
+        raise RuntimeError(
+            "PDF needs WeasyPrint (with GTK/Pango) or a Chromium-family browser (Chrome, Edge, Chromium); "
+            f"WeasyPrint import failed: {_PDF_IMPORT_ERROR}")
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as profile:
+        src = pdf_path.with_suffix(".print.html")
+        src.write_text(html_content, encoding="utf-8")
+        try:
+            cmd = [browser, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                   "--allow-file-access-from-files", f"--user-data-dir={profile}",
+                   f"--print-to-pdf={pdf_path}", src.resolve().as_uri()]
+            subprocess.run(cmd, capture_output=True, timeout=180)
+        finally:
+            src.unlink(missing_ok=True)
+    if not pdf_path.exists() or pdf_path.stat().st_size == 0:
+        raise RuntimeError(f"headless browser did not write the PDF ({browser})")
+    return "chromium"
+
+
+# ─── Yandex report (Russian) ─────────────────────────────────────────────────
+
+_RU_SEVERITY = {"critical": "Критично", "high": "Высокий", "medium": "Средний", "low": "Низкий", "info": "Инфо"}
+_SEVERITY_CLASS = {"critical": "critical", "high": "high", "medium": "medium", "low": "low", "info": "low"}
+
+
+def _uri(path) -> str:
+    return Path(path).resolve().as_uri()
+
+
+def _ru_chart(path, caption, fig_num):
+    if not path:
+        return ""
+    return (f'    <div class="chart-container">\n'
+            f'      <img src="{_uri(path)}" style="width: 85%;" alt="{escape(caption)}">\n'
+            f'      <div class="chart-caption">Рисунок {fig_num}. {escape(caption)}</div>\n'
+            f'    </div>\n')
+
+
+def chart_yandex_traffic(traffic: dict, output_dir: Path) -> str:
+    """Grouped bars: search visits by engine, current vs previous period."""
+    engines = traffic.get("engines") or []
+    if not engines:
+        return ""
+    _require_chart_dependencies()
+    cur, prev = traffic.get("current") or [], traffic.get("previous") or []
+    x = np.arange(len(engines))
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    ax.bar(x - 0.2, prev, 0.38, color=BRAND["grid"], label=traffic.get("previous_label", "Прошлый период"))
+    bars = ax.bar(x + 0.2, cur, 0.38, color=BRAND["primary"], label=traffic.get("current_label", "Текущий период"))
+    for b, c, p in zip(bars, cur, prev):
+        if p:
+            pct = (c - p) / p * 100
+            ax.text(b.get_x() + b.get_width() / 2, b.get_height(), f"{pct:+.0f}%", ha="center", va="bottom",
+                    fontsize=9, color=BRAND["danger"] if pct < 0 else BRAND["success"])
+    ax.set_xticks(x)
+    ax.set_xticklabels(engines)
+    ax.set_ylabel("Визиты")
+    ax.legend(fontsize=8, frameon=False)
+    plt.tight_layout()
+    path = output_dir / "yandex_traffic.png"
+    plt.savefig(path, dpi=200, bbox_inches="tight", facecolor="white")
+    plt.close()
+    return str(path)
+
+
+def chart_yandex_in_search(points: list, output_dir: Path) -> str:
+    """Line: pages in Yandex search over time."""
+    pts = [p for p in points or [] if p.get("value") is not None]
+    if len(pts) < 2:
+        return ""
+    _require_chart_dependencies()
+    dates = [datetime.fromisoformat(str(p["date"])[:10]) for p in pts]
+    vals = [p["value"] for p in pts]
+    fig, ax = plt.subplots(figsize=(7, 2.8))
+    ax.plot(dates, vals, color=BRAND["primary"], linewidth=2)
+    ax.fill_between(dates, vals, color=BRAND["primary"], alpha=0.08)
+    ax.annotate(f"{vals[-1]:,}".replace(",", " "), (dates[-1], vals[-1]), textcoords="offset points",
+                xytext=(-10, 6), ha="right", fontsize=9, color=BRAND["dark"])
+    ax.set_ylabel("Страниц")
+    fig.autofmt_xdate()
+    plt.tight_layout()
+    path = output_dir / "yandex_in_search.png"
+    plt.savefig(path, dpi=200, bbox_inches="tight", facecolor="white")
+    plt.close()
+    return str(path)
+
+
+def chart_yandex_queries(rows: list, output_dir: Path) -> str:
+    """Horizontal bars: top queries by shows with clicks overlaid."""
+    top = [r for r in rows or [] if r.get("shows")][:12]
+    if not top:
+        return ""
+    _require_chart_dependencies()
+    labels = [(r["query"][:42] + "…") if len(r["query"]) > 43 else r["query"] for r in top]
+    fig, ax = plt.subplots(figsize=(7, max(2.2, len(top) * 0.32)))
+    y = np.arange(len(top))
+    ax.barh(y, [r["shows"] for r in top], color=BRAND["primary"], height=0.55, label="Показы")
+    ax.barh(y, [r.get("clicks", 0) for r in top], color=BRAND["accent"], height=0.55, label="Клики")
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels, fontsize=8)
+    ax.invert_yaxis()
+    ax.set_xscale("log")
+    ax.set_xlabel("Показы и клики (логарифмическая шкала)")
+    ax.legend(fontsize=8, frameon=False, loc="lower right")
+    plt.tight_layout()
+    path = output_dir / "yandex_queries.png"
+    plt.savefig(path, dpi=200, bbox_inches="tight", facecolor="white")
+    plt.close()
+    return str(path)
+
+
+def _ru_title_page(domain, title, subtitle, score=None, score_label=None, meta_items=None):
+    score_html = ""
+    if score is not None:
+        score_html = (f'  <div class="score-box">\n    <div class="score-number">{escape(str(score))}</div>\n'
+                      f'    <div class="score-label">{escape(score_label or "")}</div>\n  </div>\n')
+    meta_html = ""
+    if meta_items:
+        meta_html = '  <div class="meta">\n' + "".join(f"    <span>{escape(m)}</span>\n" for m in meta_items) + "  </div>\n"
+    return (f'\n<div class="title-page">\n  <div class="badge">{escape(title)}</div>\n'
+            f'  <h1>{escape(domain)}</h1>\n  <div class="subtitle">{escape(subtitle)}</div>\n'
+            f'{score_html}{meta_html}</div>\n')
+
+
+def _ru_toc(items):
+    lis = []
+    for num, title, subs in items:
+        lis.append(f'    <li class="toc-section"><span>{num}. {escape(title)}</span></li>')
+        lis += [f'    <li class="toc-sub"><span>{escape(sub)}</span></li>' for sub in subs]
+    return ('\n<div class="toc-page">\n  <h2>Содержание</h2>\n  <ul class="toc-list">\n'
+            + "\n".join(lis) + '\n  </ul>\n</div>\n')
+
+
+def _ru_section(num, title, body):
+    return (f'\n<div class="section">\n  <div class="section-header">\n    <h2>{num}. {escape(title)}</h2>\n'
+            f'  </div>\n{body}\n</div>\n')
+
+
+def _ru_finding(f):
+    sev = str(f.get("severity", "info")).lower()
+    label = _RU_SEVERITY.get(sev, f.get("severity", ""))
+    cls = _SEVERITY_CLASS.get(sev, "medium")
+    rating = {"critical": "rating-poor", "high": "rating-poor", "medium": "rating-needs-improvement"}.get(sev, "rating-good")
+    out = [f'  <div class="action-item {cls}">',
+           f'    <h4>{escape(f.get("title", ""))} <span class="{rating}">{escape(label)}</span></h4>']
+    if f.get("evidence"):
+        out.append(f'    <p><strong>Доказательство:</strong> {escape(f["evidence"])}</p>')
+    if f.get("recommendation"):
+        out.append(f'    <p><strong>Что сделать:</strong> {escape(f["recommendation"])}</p>')
+    out.append('  </div>')
+    return "\n".join(out)
+
+
+def _ru_table(head, rows):
+    th = "".join(f"<th>{escape(str(h))}</th>" for h in head)
+    trs = "\n".join("      <tr>" + "".join(f"<td>{escape(str(c))}</td>" for c in r) + "</tr>" for r in rows)
+    return f'  <table>\n    <thead><tr>{th}</tr></thead>\n    <tbody>\n{trs}\n    </tbody>\n  </table>\n'
+
+
+def _generate_yandex_report(data: dict, domain: str, output_dir: Path, output_format: str) -> dict:
+    """
+    Russian-language Yandex SEO audit report (Webmaster + Metrika + crawl checks).
+
+    data keys: title, period, score/score_label, metrics [{value,label,tone}], summary {intro,
+    top_findings [{severity,title}], quick_wins [str]}, charts {traffic {engines,current,previous},
+    in_search [{date,value}], queries [{query,shows,clicks}]}, queries_table [{query,shows,clicks,ctr,pos,page}],
+    categories [{name, what_works [str], findings [{severity,title,evidence,recommendation}]}],
+    action_plan [{name,timeframe,items}], sources [{source,description,state}], limits [str].
+    """
+    charts_dir = output_dir / "charts"
+    charts_dir.mkdir(parents=True, exist_ok=True)
+    result = {"report_type": "yandex", "domain": domain, "files": [], "error": None}
+    ch = data.get("charts") or {}
+    try:
+        traffic_png = chart_yandex_traffic(ch.get("traffic") or {}, charts_dir)
+        search_png = chart_yandex_in_search(ch.get("in_search") or [], charts_dir)
+        queries_png = chart_yandex_queries(ch.get("queries") or [], charts_dir)
+    except RuntimeError as exc:
+        result["error"] = str(exc)
+        return result
+
+    date_ru = datetime.now().strftime("%d.%m.%Y")
+    summary = data.get("summary") or {}
+    cats = data.get("categories") or []
+    toc = [(1, "Резюме", ["Ключевые цифры, главные проблемы, быстрые победы"]),
+           (2, "Данные Яндекса", ["Трафик из поиска", "Страницы в поиске", "Поисковые запросы"])]
+    n = 3
+    if cats:
+        toc.append((n, "Находки по разделам", [c.get("name", "") for c in cats]))
+        n += 1
+    plan_num = n
+    toc.append((plan_num, "План работ", ["По этапам"]))
+    toc.append((plan_num + 1, "Источники данных и ограничения", []))
+
+    parts = [_ru_title_page(domain, data.get("title", "SEO-аудит под Яндекс"),
+                            data.get("subtitle", "Подготовлено Claude SEO"),
+                            data.get("score"), data.get("score_label"),
+                            [date_ru, data.get("period", ""), "Яндекс.Вебмастер · Метрика · Вордстат"]),
+             _ru_toc(toc)]
+
+    # 1. summary
+    body = []
+    if summary.get("intro"):
+        body.append(f'  <p>{escape(summary["intro"])}</p>')
+    metrics = data.get("metrics") or []
+    if metrics:
+        tone = {"good": BRAND["success"], "bad": BRAND["danger"], "warn": BRAND["warning"]}
+        body.append('  <div class="four-col">')
+        for m in metrics[:4]:
+            body.append('    <div class="col">\n' + _metric_card(escape(str(m["value"])), escape(m["label"]),
+                                                              tone.get(m.get("tone"), BRAND["primary"])) + '    </div>')
+        body.append('  </div>')
+    tf = summary.get("top_findings") or []
+    if tf:
+        body.append('  <div class="critical-box">\n    <strong>Главные проблемы:</strong>\n    <ol>')
+        body += [f'      <li><strong>{escape(_RU_SEVERITY.get(str(f.get("severity","")).lower(), ""))}:</strong> '
+                 f'{escape(f.get("title", ""))}</li>' for f in tf[:5]]
+        body.append('    </ol>\n  </div>')
+    qw = summary.get("quick_wins") or []
+    if qw:
+        body.append('  <div class="success-box">\n    <strong>Быстрые победы:</strong>\n    <ol>')
+        body += [f'      <li>{escape(w)}</li>' for w in qw[:5]]
+        body.append('    </ol>\n  </div>')
+    parts.append(_ru_section(1, "Резюме", "\n".join(body)))
+
+    # 2. Yandex data
+    fig = 1
+    body = []
+    yd = data.get("yandex_text") or {}
+    body.append('  <h3>2.1 Трафик из поиска</h3>')
+    if yd.get("traffic"):
+        body.append(f'  <p>{escape(yd["traffic"])}</p>')
+    if traffic_png:
+        body.append(_ru_chart(traffic_png, "Визиты из поисковых систем, текущий и прошлый период (Метрика)", fig))
+        fig += 1
+    body.append('  <h3>2.2 Страницы в поиске</h3>')
+    if yd.get("in_search"):
+        body.append(f'  <p>{escape(yd["in_search"])}</p>')
+    if search_png:
+        body.append(_ru_chart(search_png, "Страниц в поиске Яндекса (Вебмастер)", fig))
+        fig += 1
+    body.append('  <h3>2.3 Поисковые запросы</h3>')
+    if yd.get("queries"):
+        body.append(f'  <p>{escape(yd["queries"])}</p>')
+    if queries_png:
+        body.append(_ru_chart(queries_png, "Топ запросов по показам за 2 недели (Вебмастер)", fig))
+        fig += 1
+    qt = data.get("queries_table") or []
+    if qt:
+        body.append(_ru_table(["Запрос", "Показы", "Клики", "CTR, %", "Позиция", "Страница"],
+                              [[r["query"], r["shows"], r["clicks"], r["ctr"], r.get("pos") or "", r.get("page") or ""]
+                               for r in qt]))
+    parts.append(_ru_section(2, "Данные Яндекса", "\n".join(body)))
+
+    # 3. categories
+    if cats:
+        body = []
+        for i, c in enumerate(cats, 1):
+            body.append(f'  <h3>3.{i} {escape(c.get("name", ""))}</h3>')
+            if c.get("what_works"):
+                body.append('  <h4>Что в порядке</h4>\n  <ul>' + "".join(f"<li>{escape(w)}</li>" for w in c["what_works"]) + '</ul>')
+            if c.get("intro"):
+                body.append(f'  <p>{escape(c["intro"])}</p>')
+            if c.get("table"):
+                body.append(_ru_table(c["table"]["head"], c["table"]["rows"]))
+            body += [_ru_finding(f) for f in c.get("findings") or []]
+            body.append('  <hr class="divider">')
+        parts.append(_ru_section(3, "Находки по разделам", "\n".join(body)))
+
+    # plan
+    body = []
+    for ph in data.get("action_plan") or []:
+        tf_html = f' <span class="effort">{escape(ph["timeframe"])}</span>' if ph.get("timeframe") else ""
+        body.append(f'  <div class="roadmap-phase">\n    <h4>{escape(ph.get("name", ""))}{tf_html}</h4>\n    <ul>'
+                    + "".join(f"<li>{escape(it)}</li>" for it in ph.get("items") or []) + '</ul>\n  </div>')
+    parts.append(_ru_section(plan_num, "План работ", "\n".join(body) or "  <p>План не задан.</p>"))
+
+    # sources
+    body = [_ru_table(["Источник", "Что взято", "Состояние"],
+                      [[s.get("source", ""), s.get("description", ""), s.get("state", "")] for s in data.get("sources") or []])]
+    if data.get("limits"):
+        body.append('  <h4>Ограничения</h4>\n  <ul>' + "".join(f"<li>{escape(x)}</li>" for x in data["limits"]) + '</ul>')
+    body.append(f'  <p style="color: #94a3b8; font-size: 9pt; margin-top: 5mm;">Отчёт подготовлен Claude SEO '
+                f'(навык seo-yandex), {date_ru}. Данные Вебмастера запаздывают на 2-5 дней.</p>')
+    parts.append(_ru_section(plan_num + 1, "Источники данных и ограничения", "\n".join(body)))
+
+    css = (_build_css(domain).replace('"Page " counter(page) " of " counter(pages)', '"Стр. " counter(page) " из " counter(pages)')
+           .replace('"Confidential"', '"Конфиденциально"').replace(f"{domain} Google SEO Report", f"{domain} · SEO под Яндекс"))
+    html_content = (f'<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="UTF-8">\n<style>\n{css}\n</style>\n'
+                    f'</head>\n<body>\n' + "\n".join(parts) + '\n</body>\n</html>\n')
+
+    base = f"Yandex-SEO-Report-{domain.replace(':', '_').replace('/', '_')}"
+    if output_format in ("html", "both", "all"):
+        hp = output_dir / f"{base}.html"
+        hp.write_text(html_content, encoding="utf-8")
+        result["files"].append(str(hp))
+    if output_format in ("pdf", "both", "all"):
+        pdf_path = output_dir / f"{base}.pdf"
+        try:
+            result["engine"] = _html_to_pdf(html_content, pdf_path)
+            result["files"].append(str(pdf_path))
+            result["review"] = _review_pdf(str(pdf_path), html_content)
+        except Exception as e:  # noqa: BLE001 - report the engine failure to the caller
+            result["error"] = f"PDF generation failed: {e}"
+    return result
 
 
 # ─── XLSX Export ──────────────────────────────────────────────────────────────
@@ -2657,7 +2995,7 @@ def main():
     )
     parser.add_argument(
         "--type", "-t",
-        choices=["cwv-audit", "gsc-performance", "indexation", "full"],
+        choices=["cwv-audit", "gsc-performance", "indexation", "full", "yandex"],
         required=True,
         help="Report type",
     )

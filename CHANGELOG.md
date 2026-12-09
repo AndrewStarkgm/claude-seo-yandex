@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counter by site. `yandex_demand_gap.py` skips informational queries and flags "blind" search (Yandex
   lands the query on a product or catalog page, the site search returns nothing). The commerce check no
   longer reads street names such as «Волгоградский проспект» as a city.
+- `google_report.py --type yandex`: Russian-language Yandex audit PDF (traffic by engine, pages in search,
+  top queries, findings with evidence, action plan, data sources). PDF falls back to headless
+  Chrome/Edge/Chromium when WeasyPrint cannot load GTK/Pango, so reports work on Windows without GTK.
 - `yandex_wordstat.py` moves to the Yandex Cloud Search API Wordstat endpoints
   (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
   `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat

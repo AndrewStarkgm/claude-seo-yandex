@@ -105,6 +105,8 @@ metadata:
    с адресом поиска сайта. Результат - список «ищут, а у нас нет» для клиента.
 8. **Сайт на 1С-Битрикс** (`/bitrix/` в коде, заголовок `X-Powered-CMS`) - `bitrix`.
 9. Отчёт: находки с приоритетом, каждая с доказательством (цифра/ответ API/строка robots).
+   PDF для клиента на русском: `google_report.py --type yandex --data <json> --domain <домен>` (схема JSON -
+   в docstring `_generate_yandex_report`). Без GTK/Pango (Windows) PDF печатает Chrome или Edge без окна.
 
 ## Проверка robots.txt под Яндекс (`/seo yandex robots`)
 
