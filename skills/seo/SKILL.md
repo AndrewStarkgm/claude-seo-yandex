@@ -50,7 +50,7 @@ extension is also installable (see "Optional Extensions" below).
 | `/seo maps [command] [args]` | Maps intelligence (geo-grid, GBP audit, reviews, competitors) |
 | `/seo hreflang [url]` | Hreflang/i18n SEO audit and generation |
 | `/seo google [command] [url]` | Google SEO APIs (GSC, PageSpeed, CrUX, Indexing, GA4) |
-| `/seo yandex [command] [url]` | Yandex SEO: Webmaster (ИКС, индекс, диагностика, запросы), Metrika organic, Wordstat, регион, robots под Яндекс |
+| `/seo yandex [command] [url]` | Yandex SEO: Webmaster (ИКС, индекс, диагностика, запросы), Metrika organic, Wordstat, регион, robots под Яндекс, разметка и YML-фид для Яндекс Товаров, коммерческие факторы, спрос без товара, проверки Битрикса |
 | `/seo backlinks <url>` | Backlink profile analysis (free: Moz, Bing, CC; premium: DataForSEO) |
 | `/seo cluster <seed-keyword>` | SERP-based semantic clustering and content architecture |
 | `/seo sxo <url>` | Search Experience Optimization: page-type analysis, user stories, personas |
@@ -264,7 +264,7 @@ orchestrate itself, so it is not enumerated below.
 23. **seo-image-gen** -- AI image generation for SEO assets via Gemini (extension mirror)
 24. **seo-flow** -- FLOW framework integration (Find -> Leverage -> Optimize -> Win, 41 AI prompts, CC BY 4.0)
 25. **seo-agentic** -- Agent readiness: Lighthouse Agentic Browsing, accessibility tree for agents, AI agent access policy, llms.txt, Markdown, ai-catalog.json, WebMCP
-26. **seo-yandex** -- Yandex SEO: Webmaster API, Metrika organic, Wordstat, regional ranking, Yandex robots.txt (fork addition)
+26. **seo-yandex** -- Yandex SEO: Webmaster API, Metrika organic, Wordstat, regional ranking, Yandex robots.txt, Yandex Products markup + YML feed (fork addition)
 
 ### Optional Extensions
 
@@ -301,7 +301,7 @@ For parallel analysis during audits:
 - `seo-local` -- GBP signals, NAP consistency, reviews, local schema, industry-specific local factors (conditional: spawned when Local Service detected)
 - `seo-maps` -- Geo-grid rank tracking, GBP audit, review intelligence, competitor radius mapping (conditional: spawned when Local Service detected AND DataForSEO MCP available)
 - `seo-google` -- CWV field data, URL indexation status, organic traffic trends (conditional: spawned when Google API credentials detected)
-- `seo-yandex` -- ИКС, pages in Yandex search, Webmaster diagnostics, Yandex organic, regional signals, Yandex robots.txt groups (conditional: Russian-language site or Yandex credentials detected)
+- `seo-yandex` -- ИКС, pages in Yandex search, Webmaster diagnostics, Yandex organic, regional signals, Yandex robots.txt groups, Yandex Products markup (desktop + mobile) and YML feed for e-commerce (conditional: Russian-language site or Yandex credentials detected)
 - `seo-backlinks` -- Backlink profile data: DA/PA, referring domains, anchor text, toxic links (conditional: spawned when Moz/Bing API keys detected or always for CC domain-level metrics)
 - `seo-cluster` -- Semantic clustering analysis (conditional: content strategy detected)
 - `seo-sxo` -- Page-type mismatch, user stories, persona scoring (always in full audits)

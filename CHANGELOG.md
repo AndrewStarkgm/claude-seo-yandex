@@ -14,6 +14,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scripts `yandex_auth.py`, `yandex_webmaster.py`, `yandex_metrika.py`, `yandex_wordstat.py` with tests.
 - References: Yandex rules (robots groups, Clean-param, mirrors, regional ranking), regional city
   subdomains playbook, token setup.
+- `yandex_goods_check.py` + `references/yandex-goods.md`: Yandex Products (Яндекс Товары) readiness -
+  Product/Offer and OfferCatalog required fields (brand, availability, image as URL) checked with desktop
+  AND mobile user agents, desktop-vs-mobile diff, YML feed completeness and feed-vs-page price/availability.
+  `/seo yandex goods` and `/seo yandex feed`; the Yandex audit runs it for e-commerce sites.
+- `yandex_commerce_check.py` (`/seo yandex commerce`): Yandex commercial factors - contacts, ИНН/ОГРН,
+  delivery/payment/returns/offer/privacy pages, city / hours / phone contradictions between home title,
+  service pages and Organization markup.
+- `yandex_demand_gap.py` (`/seo yandex demand`): Webmaster / Wordstat queries run through the site search;
+  reports queries with demand and zero products.
+- `bitrix_seo_check.py` (`/seo yandex bitrix`): 1C-Bitrix / Aspro checks - composite cache, trailing-slash 301,
+  smart-filter / pagination / section soft-404, AggregateRating without reviews, separate mobile template.
+- `yandex_auth.py --preflight [--host]`: token liveness check run as step 0 of the Yandex audit. Classifies
+  each source (Webmaster, Metrika, Wordstat) as ok / token_invalid / no_access / host_not_found /
+  host_unverified, warns before the optional `token_expires` date, exits 2 when Webmaster is unusable.
+  `webmaster audit` now fails (exit 2) when every section errors and marks partial results with
+  `complete: false` and `failed_sections`, so an expired token no longer yields a silent audit without data.
+  The preflight also reads the host summary: a token without `webmaster:verify` lists hosts but gets
+  403 "Required scope: COMMON" on every data endpoint; that is now `scope_missing` and blocks the audit.
+- First live run on eks-electromarket.ru: `webmaster queries` now reads `query-analytics/list` (the legacy
+  `search-queries/popular` returns count 0 after October 2026 while the site has ~5000 shows a day); an
+  empty legacy list is reported as unavailable data, not zero traffic. `yandex_metrika.py --host` finds the
+  counter by site. `yandex_demand_gap.py` skips informational queries and flags "blind" search (Yandex
+  lands the query on a product or catalog page, the site search returns nothing). The commerce check no
+  longer reads street names such as «Волгоградский проспект» as a city.
+- `google_report.py --type yandex`: Russian-language Yandex audit PDF (traffic by engine, pages in search,
+  top queries, findings with evidence, action plan, data sources). PDF falls back to headless
+  Chrome/Edge/Chromium when WeasyPrint cannot load GTK/Pango, so reports work on Windows without GTK.
+- `yandex_wordstat.py` moves to the Yandex Cloud Search API Wordstat endpoints
+  (`searchapi.api.cloud.yandex.net/v2/wordstat`, API key or IAM token + folder id; string counts, `PERIOD_*`,
+  `REGION_*`, `DEVICE_*` enums). The legacy OAuth host `api.wordstat.yandex.net` now serves the wordstat
+  website certificate; it stays as a fallback and the preflight reports it as `endpoint_moved`. New `--device`
+  option and `backend` command; weekly dynamics windows run Monday to Sunday, daily ones stay inside the
+  API's 60-day limit. Cloud credentials are also read from `YANDEX_AI_STUDIO_*` environment variables.
+  Verified against the live API: top, dynamics (monthly/weekly/daily), regions, devices.
 - Orchestrator spawns `seo-yandex` for Russian-language sites; `seo-technical` gains Yandex specifics,
   `seo-local` gains Яндекс.Бизнес / site region guidance.
 

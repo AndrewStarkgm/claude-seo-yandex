@@ -26,7 +26,7 @@ from urllib.parse import quote, urlparse
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _SCRIPTS_DIR)
-from yandex_auth import api_request, host_id_from_url, load_config  # noqa: E402
+from yandex_auth import STATE_HINTS, api_request, classify, host_id_from_url, load_config  # noqa: E402
 
 BASE = "https://api.webmaster.yandex.net/v4"
 
@@ -71,8 +71,10 @@ def user_id(token: str) -> int:
     if _user_id_cache is None:
         r = api_request("GET", f"{BASE}/user", token)
         if not r["ok"]:
-            print(f"Error: Webmaster /user failed: {r['error']}", file=sys.stderr)
-            sys.exit(1)
+            state = classify(r)
+            print(f"Error: Webmaster /user failed ({state}, {r['status']}): {r['error']}. "
+                  f"{STATE_HINTS.get(state, '')}", file=sys.stderr)
+            sys.exit(2 if state in ("token_invalid", "no_access", "scope_missing") else 1)
         _user_id_cache = r["data"]["user_id"]
     return _user_id_cache
 
@@ -123,7 +125,50 @@ def cmd_diagnostics(token, args):
                                  "present": sum(1 for i in items if i["state"] == "PRESENT")}}
 
 
+def _analytics_rows(items):
+    """Fold query-analytics daily statistics into one row per query."""
+    rows, dates = [], set()
+    for it in items or []:
+        acc, pos_w = {"IMPRESSIONS": 0.0, "CLICKS": 0.0, "DEMAND": 0.0}, 0.0
+        day_imp = {}
+        for s in it.get("statistics", []):
+            f, v = s.get("field"), s.get("value") or 0
+            dates.add(s.get("date"))
+            if f in acc:
+                acc[f] += v
+            if f == "IMPRESSIONS":
+                day_imp[s.get("date")] = v
+        for s in it.get("statistics", []):
+            if s.get("field") == "POSITION" and s.get("value"):
+                pos_w += s["value"] * day_imp.get(s.get("date"), 0)
+        shows, clicks = int(acc["IMPRESSIONS"]), int(acc["CLICKS"])
+        page = it.get("popular_complementary_indicator") or {}
+        rows.append({"query": (it.get("text_indicator") or {}).get("value"), "shows": shows, "clicks": clicks,
+                     "ctr": round(clicks / shows * 100, 2) if shows else 0,
+                     "avg_show_pos": round(pos_w / shows, 1) if shows and pos_w else None,
+                     "demand": int(acc["DEMAND"]), "page": page.get("value") if page.get("type") == "URL" else None})
+    dates.discard(None)
+    return rows, sorted(dates)
+
+
 def cmd_queries(token, args):
+    """
+    Top search queries. Primary source is query-analytics (the current Webmaster report, last ~2 weeks,
+    with landing page and demand). The legacy search-queries/popular stopped receiving data after
+    October 2026 (count 0 while the site has thousands of shows a day); it is only a fallback.
+    """
+    body = {"offset": 0, "limit": 500, "device_type_indicator": "ALL", "text_indicator": "QUERY"}
+    r = api_request("POST", _host_path(token, args.host) + "/query-analytics/list", token, body=body)
+    if r["ok"] and r["data"].get("text_indicator_to_statistics"):
+        rows, dates = _analytics_rows(r["data"]["text_indicator_to_statistics"])
+        rows.sort(key=lambda x: -x[args.order_by == "TOTAL_CLICKS" and "clicks" or "shows"])
+        top = rows[:args.limit]
+        return {"ok": True, "data": {"host": args.host, "source": "query-analytics",
+                                     "period": [dates[0], dates[-1]] if dates else None,
+                                     "queries_total": r["data"].get("count"), "queries": top,
+                                     "total_shows": sum(x["shows"] for x in rows),
+                                     "total_clicks": sum(x["clicks"] for x in rows),
+                                     "note": f"shows/clicks summed over the top {len(rows)} queries"}}
     d1, d2 = _dates(args.days)
     params = [("order_by", args.order_by), ("date_from", d1), ("date_to", d2), ("limit", min(args.limit, 500))]
     for ind in ("TOTAL_SHOWS", "TOTAL_CLICKS", "AVG_SHOW_POSITION", "AVG_CLICK_POSITION"):
@@ -138,9 +183,18 @@ def cmd_queries(token, args):
         rows.append({"query": q.get("query_text"), "shows": shows, "clicks": clicks,
                      "ctr": round(clicks / shows * 100, 2) if shows else 0,
                      "avg_show_pos": ind.get("AVG_SHOW_POSITION"), "avg_click_pos": ind.get("AVG_CLICK_POSITION")})
-    return {"ok": True, "data": {"host": args.host, "period": [d1, d2], "queries": rows,
-                                 "total_shows": sum(x["shows"] for x in rows),
-                                 "total_clicks": sum(x["clicks"] for x in rows)}}
+    out = {"host": args.host, "source": "popular", "period": [d1, d2], "queries": rows,
+           "total_shows": sum(x["shows"] for x in rows), "total_clicks": sum(x["clicks"] for x in rows)}
+    if not rows:  # empty list is not "no traffic": check the shows history before reporting zero
+        h = api_request("GET", _host_path(token, args.host) + "/search-queries/all/history", token,
+                        params=[("query_indicator", "TOTAL_SHOWS"), ("date_from", d1), ("date_to", d2)])
+        shows = sum(p.get("value") or 0 for p in ((h.get("data") or {}).get("indicators") or {})
+                    .get("TOTAL_SHOWS", [])) if h["ok"] else 0
+        if shows:
+            out["warning"] = (f"Webmaster history has {int(shows)} shows for the period, but no query list "
+                              "came back: query data is unavailable, not zero.")
+            out["history_shows"] = int(shows)
+    return {"ok": True, "data": out}
 
 
 def cmd_indexing(token, args):
@@ -220,10 +274,22 @@ def cmd_recrawl(token, args):
 def cmd_audit(token, args):
     args.all = False
     args.days, args.limit, args.order_by = 28, 20, "TOTAL_SHOWS"
-    out = {}
+    out, failed = {}, []
     for name, fn in (("summary", cmd_summary), ("diagnostics", cmd_diagnostics), ("queries", cmd_queries)):
         r = fn(token, args)
-        out[name] = r["data"] if r["ok"] else {"error": r["error"]}
+        if r["ok"]:
+            out[name] = r["data"]
+        else:
+            state = classify(r)
+            out[name] = {"error": r["error"], "state": state}
+            failed.append({"section": name, "state": state, "status": r.get("status")})
+    out["complete"] = not failed
+    out["failed_sections"] = failed
+    if failed and len(failed) == 3:
+        # Nothing came back: an "audit" made of three errors must not look like a result.
+        state = failed[0]["state"]
+        return {"ok": False, "status": failed[0]["status"],
+                "error": f"Webmaster returned no data for {args.host} ({state}). {STATE_HINTS.get(state, '')}"}
     return {"ok": True, "data": out}
 
 
@@ -233,6 +299,9 @@ COMMANDS = {"hosts": cmd_hosts, "summary": cmd_summary, "diagnostics": cmd_diagn
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Yandex.Webmaster API v4 for Claude SEO")
     p.add_argument("command", choices=sorted(COMMANDS))
     p.add_argument("host", nargs="?", help="Site URL or host_id (not needed for 'hosts')")
@@ -253,7 +322,7 @@ def main() -> int:
     result = COMMANDS[args.command](_token(), args)
     if not result["ok"]:
         print(f"Error ({result.get('status')}): {result['error']}", file=sys.stderr)
-        return 1
+        return 2 if classify(result) in ("token_invalid", "no_access", "scope_missing") else 1
     print(json.dumps(result["data"], ensure_ascii=False, indent=2 if args.json else 1))
     return 0
 
